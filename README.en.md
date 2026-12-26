@@ -1,4 +1,4 @@
-# NR2003 Manager
+(assets/nr2003logo.png)#Gerenciador de Temporadas e Resultados
 
 **Language / Idioma:** [Português](README.md) | English
 

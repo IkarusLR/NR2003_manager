@@ -1,5 +1,7 @@
 # NR2003 Manager
 
+**Idioma / Language:** Português | [English](README.en.md)
+
 Aplicativo para organizar temporadas e acompanhar resultados do **NASCAR Racing 2003**. Importe os arquivos HTML de resultados gerados pelo jogo para visualizar as classificações do campeonato e os detalhes de cada corrida.
 
 ## Recursos

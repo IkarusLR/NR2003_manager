@@ -1,0 +1,986 @@
+import json
+import re
+import sys
+from html.parser import HTMLParser
+from pathlib import Path
+import webview
+import ctypes
+ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("nr2003.manager.app")
+
+BASE_DIR = (
+    Path(sys.executable).parent
+    if getattr(sys, "frozen", False)
+    else Path(__file__).parent
+)
+ASSETS_DIR = Path(getattr(sys, "_MEIPASS", BASE_DIR)) / "assets"
+DATA_DIR = BASE_DIR / "data"
+SEASONS_FILE = DATA_DIR / "seasons.json"
+SETTINGS_FILE = DATA_DIR / "settings.json"
+TRANSLATE_FILE = ASSETS_DIR / "translate.json"
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def strip_ini_comments(value: str) -> str:
+    return value.split(";", 1)[0].strip()
+
+
+def read_nr2003_ini(path: Path) -> dict[str, dict[str, str]]:
+    """Lê arquivos INI do NR2003 tolerando espaços nos nomes das seções e comentários ';'."""
+    sections: dict[str, dict[str, str]] = {}
+    current_section = None
+
+    with open(path, "r", encoding="cp1252", errors="replace") as f:
+        for raw_line in f:
+            line = raw_line.strip()
+            if not line or line.startswith(";"):
+                continue
+
+            if line.startswith("[") and line.endswith("]"):
+                current_section = line[1:-1].strip()
+                sections.setdefault(current_section, {})
+                continue
+
+            if current_section is not None and "=" in line:
+                key, val = line.split("=", 1)
+                sections[current_section][key.strip()] = strip_ini_comments(val)
+
+    return sections
+
+
+def parse_car_file(car_path: Path) -> dict[str, str]:
+    """Extrai a seção [Driver] de um arquivo .car binário do NR2003."""
+    info = {
+        "file": car_path.name,
+        "car_number": "",
+        "first_name": "",
+        "last_name": "",
+        "full_name": car_path.stem,
+        "sponsor": "",
+        "team_name": "",
+    }
+
+    if not car_path.exists():
+        return info
+
+    try:
+        data = car_path.read_bytes()
+        start = data.find(b"[Driver]")
+        if start == -1:
+            start = data.find(b"INIC")
+        end = data.find(b"XETC", start if start != -1 else 0)
+
+        if start == -1:
+            return info
+
+        chunk = data[start : end if end != -1 else start + 4096].decode(
+            "cp1252", errors="ignore"
+        )
+
+        in_driver = False
+        for raw_line in chunk.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            if line.startswith("[") and line.endswith("]"):
+                in_driver = line[1:-1].strip().lower() == "driver"
+                continue
+            if in_driver and "=" in line:
+                k, v = line.split("=", 1)
+                k = k.strip().lower()
+                v = v.strip()
+                if k in ("car_number", "first_name", "last_name", "sponsor", "team_name"):
+                    info[k] = v
+
+        full_name = f"{info['first_name']} {info['last_name']}".strip()
+        if full_name:
+            info["full_name"] = full_name
+    except Exception:
+        pass
+
+    return info
+
+
+class NR2003ResultsParser(HTMLParser):
+    """Lê todas as sessões e metadados do HTML exportado pelo NR2003 (tolerando <TR> sem </TR>)."""
+
+    def __init__(self):
+        super().__init__()
+        self.meta: dict[str, str] = {}
+        self.race_stats: dict[str, str] = {}
+        self.sessions: list[dict] = []
+
+        self._current_section = "HEADER"
+        self._in_h3 = False
+        self._h3_parts: list[str] = []
+
+        self._in_table = False
+        self._in_row = False
+        self._in_cell = False
+        self._current_table: list[list[str]] = []
+        self._current_row: list[str] = []
+        self._cell_parts: list[str] = []
+        self._last_session_obj: dict | None = None
+
+    def _flush_row(self):
+        if self._in_row and any(c for c in self._current_row):
+            self._current_table.append(self._current_row)
+        self._current_row = []
+        self._in_row = False
+
+    def _flush_cell(self):
+        if self._in_cell:
+            text = re.sub(r"\s+", " ", "".join(self._cell_parts)).strip()
+            self._current_row.append(text)
+            self._cell_parts = []
+            self._in_cell = False
+
+    def handle_starttag(self, tag, attrs):
+        t = tag.lower()
+        if t == "h3":
+            self._in_h3 = True
+            self._h3_parts = []
+        elif t == "table":
+            self._in_table = True
+            self._current_table = []
+        elif t == "tr" and self._in_table:
+            self._flush_cell()
+            self._flush_row()
+            self._in_row = True
+            self._current_row = []
+        elif t in ("td", "th") and self._in_table:
+            self._flush_cell()
+            if not self._in_row:
+                self._in_row = True
+                self._current_row = []
+            self._in_cell = True
+            self._cell_parts = []
+
+    def handle_endtag(self, tag):
+        t = tag.lower()
+        if t == "h3" and self._in_h3:
+            text = re.sub(r"\s+", " ", "".join(self._h3_parts)).strip()
+            self._in_h3 = False
+            self._process_h3(text)
+        elif t in ("td", "th") and self._in_cell:
+            self._flush_cell()
+        elif t == "tr" and self._in_row:
+            self._flush_cell()
+            self._flush_row()
+        elif t == "table" and self._in_table:
+            self._flush_cell()
+            self._flush_row()
+            self._in_table = False
+
+            headers = self._current_table[0] if self._current_table else []
+            rows = self._current_table[1:] if len(self._current_table) > 1 else []
+            session_obj = {
+                "name": self._current_section,
+                "headers": headers,
+                "rows": rows,
+                "weather": "",
+            }
+            self.sessions.append(session_obj)
+            self._last_session_obj = session_obj
+
+    def handle_data(self, data):
+        if self._in_h3:
+            self._h3_parts.append(data)
+        elif self._in_cell:
+            self._cell_parts.append(data)
+
+    def _process_h3(self, text: str):
+        if not text or text.upper() == "OFFICIAL STANDINGS":
+            return
+
+        if text.startswith("Track:"):
+            self.meta["track"] = text.split(":", 1)[1].strip()
+        elif text.startswith("Date:"):
+            self.meta["date"] = text.split(":", 1)[1].strip()
+        elif text.startswith("Session:"):
+            self._current_section = text.split(":", 1)[1].strip()
+        elif text.upper() == "PENALTIES":
+            self._current_section = "Penalties"
+        elif text.startswith("Weather:"):
+            val = text.split(":", 1)[1].strip()
+            if self._last_session_obj is not None:
+                self._last_session_obj["weather"] = val
+            if self._current_section == "Race":
+                self.race_stats["Weather"] = val
+        elif ":" in text:
+            k, v = text.split(":", 1)
+            self.race_stats[k.strip()] = v.strip()
+
+
+def _safe_int(val: str) -> int:
+    cleaned = re.sub(r"[^\d-]", "", str(val))
+    try:
+        return int(cleaned)
+    except ValueError:
+        return 0
+
+
+def _short_key_from_parts(first_name: str, last_name: str) -> str:
+    fn = first_name.strip().lower()
+    ln = last_name.strip().lower()
+    if fn and ln:
+        return f"{fn[0]} {ln}"
+    return ln or fn
+
+
+def _has_nr2003_exe(folder: Path) -> bool:
+    if not folder.exists() or not folder.is_dir():
+        return False
+    return any(p.is_file() and p.name.lower() == "nr2003.exe" for p in folder.iterdir())
+
+
+def parse_race_html_file(html_path: Path) -> dict:
+    content = html_path.read_text(encoding="cp1252", errors="replace")
+    parser = NR2003ResultsParser()
+    parser.feed(content)
+    return {
+        "filename": html_path.name,
+        "path": str(html_path),
+        "meta": parser.meta,
+        "race_stats": parser.race_stats,
+        "sessions": parser.sessions,
+    }
+
+
+def compute_standings(races: list[dict]) -> list[dict]:
+    """Soma os resultados da sessão Race de todos os HTMLs importados na temporada."""
+    totals: dict[str, dict] = {}
+
+    for race in races:
+        race_session = next(
+            (s for s in race.get("sessions", []) if s.get("name", "").lower() == "race"),
+            None,
+        )
+        if not race_session or not race_session.get("rows"):
+            continue
+
+        headers = [h.upper() for h in race_session.get("headers", [])]
+        f_idx = headers.index("F") if "F" in headers else -1
+        s_idx = headers.index("S") if "S" in headers else -1
+        num_idx = headers.index("#") if "#" in headers else -1
+        drv_idx = headers.index("DRIVER") if "DRIVER" in headers else -1
+        laps_idx = headers.index("LAPS") if "LAPS" in headers else -1
+        led_idx = headers.index("LED") if "LED" in headers else -1
+        pts_idx = headers.index("POINTS") if "POINTS" in headers else -1
+
+        if drv_idx == -1:
+            continue
+
+        for row in race_session["rows"]:
+            if drv_idx >= len(row):
+                continue
+            driver = row[drv_idx].strip()
+            if not driver:
+                continue
+
+            key = driver.lower()
+            entry = totals.setdefault(
+                key,
+                {
+                    "driver": driver,
+                    "car_number": "",
+                    "races": 0,
+                    "points": 0,
+                    "wins": 0,
+                    "top5": 0,
+                    "top10": 0,
+                    "poles": 0,
+                    "laps": 0,
+                    "laps_led": 0,
+                },
+            )
+
+            if num_idx != -1 and num_idx < len(row):
+                entry["car_number"] = row[num_idx].strip()
+
+            entry["races"] += 1
+
+            if pts_idx != -1 and pts_idx < len(row):
+                entry["points"] += _safe_int(row[pts_idx])
+            if laps_idx != -1 and laps_idx < len(row):
+                entry["laps"] += _safe_int(row[laps_idx])
+            if led_idx != -1 and led_idx < len(row):
+                entry["laps_led"] += _safe_int(row[led_idx])
+
+            if f_idx != -1 and f_idx < len(row):
+                finish = _safe_int(row[f_idx])
+                if finish == 1:
+                    entry["wins"] += 1
+                if 1 <= finish <= 5:
+                    entry["top5"] += 1
+                if 1 <= finish <= 10:
+                    entry["top10"] += 1
+
+            if s_idx != -1 and s_idx < len(row):
+                start = _safe_int(row[s_idx])
+                if start == 1:
+                    entry["poles"] += 1
+
+    standings = sorted(
+        totals.values(),
+        key=lambda x: (
+            -x["points"],
+            -x["wins"],
+            -x["top5"],
+            -x["top10"],
+            -x["laps_led"],
+            x["driver"].lower(),
+        ),
+    )
+
+    leader_pts = standings[0]["points"] if standings else 0
+    for pos, item in enumerate(standings, start=1):
+        item["pos"] = pos
+        item["gap"] = 0 if pos == 1 else item["points"] - leader_pts
+
+    return standings
+
+
+class Api:
+    def __init__(self):
+        self._window = None
+        self._settings: dict = self._load_settings_disk()
+        self._game_dir: Path | None = None
+        self._seasons: dict[str, dict] = self._load_seasons_disk()
+
+        saved_dir = self._settings.get("game_dir", "")
+        if saved_dir:
+            p = Path(saved_dir)
+            if _has_nr2003_exe(p):
+                self._game_dir = p
+
+    def minimize_window(self):
+        if self._window:
+            self._window.minimize()
+
+    def toggle_maximize(self):
+        if self._window:
+            self._window.toggle_fullscreen() if False else None
+            # Alterna entre maximizado e restaurado
+            if getattr(self, "_is_max", False):
+                self._window.restore()
+                self._is_max = False
+            else:
+                self._window.maximize()
+                self._is_max = True
+
+    def close_window(self):
+        if self._window:
+            self._window.destroy()
+
+    def set_window(self, window):
+        self._window = window
+
+    def _load_settings_disk(self) -> dict:
+        if SETTINGS_FILE.exists():
+            try:
+                return json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+            except Exception:
+                return {}
+        return {}
+
+    def _save_settings_disk(self):
+        SETTINGS_FILE.write_text(
+            json.dumps(self._settings, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+    def _load_seasons_disk(self) -> dict[str, dict]:
+        if SEASONS_FILE.exists():
+            try:
+                return json.loads(SEASONS_FILE.read_text(encoding="utf-8"))
+            except Exception:
+                return {}
+        return {}
+
+    def _save_seasons_disk(self):
+        SEASONS_FILE.write_text(
+            json.dumps(self._seasons, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+    def _get_track_ini_info(self, track_dir: str) -> dict[str, str]:
+        """Lê track_name, track_length, max_starters e speed_limit_MPH do track.ini."""
+        info = {
+            "track_name": "",
+            "track_length": "",
+            "max_starters": "",
+            "speed_limit_mph": "",
+        }
+
+        def _clean_track_name(name: str) -> str:
+            cleaned = re.sub(r"[®™]", "", name or "")
+            return re.sub(r"\s+", " ", cleaned).strip()
+
+        if not self._game_dir or not track_dir:
+            return info
+
+        ini_path = self._game_dir / "tracks" / track_dir / "track.ini"
+        if not ini_path.exists():
+            return info
+
+        try:
+            data = read_nr2003_ini(ini_path)
+            for sec_name, sec_vals in data.items():
+                sec_low = sec_name.lower()
+                if sec_low == "track":
+                    for k, v in sec_vals.items():
+                        k_low = k.lower()
+                        if k_low == "track_name":
+                            info["track_name"] = _clean_track_name(v)
+                        elif k_low == "track_length":
+                            info["track_length"] = v.strip()
+                        elif k_low == "max_starters":
+                            info["max_starters"] = v.strip()
+                elif sec_low == "pit_lane_0":
+                    for k, v in sec_vals.items():
+                        if k.lower() == "speed_limit_mph":
+                            val = v.strip()
+                            # Remove ".0" quando for número inteiro (ex.: 35.0 -> 35)
+                            try:
+                                num = float(val)
+                                info["speed_limit_mph"] = str(int(num)) if num.is_integer() else str(num)
+                            except ValueError:
+                                info["speed_limit_mph"] = val
+
+            # Fallback caso track_name não esteja em [track]
+            if not info["track_name"]:
+                for sec_vals in data.values():
+                    for k, v in sec_vals.items():
+                        if k.lower() == "track_name":
+                            info["track_name"] = _clean_track_name(v)
+                            break
+        except Exception:
+            pass
+
+        return info
+
+    def _get_player_display_name(self, player_folder: str) -> str:
+        if not self._game_dir or not player_folder:
+            return player_folder or "-"
+        ini_path = self._game_dir / "players" / player_folder / "player.ini"
+        if not ini_path.exists():
+            return player_folder
+        ini = read_nr2003_ini(ini_path)
+        personal = ini.get("Personal Information", {})
+        first = personal.get("firstName", "").strip()
+        last = personal.get("lastName", "").strip()
+        return f"{first} {last}".strip() or player_folder
+
+    def _get_series_display_name(self, series_folder: str) -> str:
+        if not self._game_dir or not series_folder:
+            return series_folder or "-"
+        def_path = self._game_dir / "series" / series_folder / "series.def"
+        if not def_path.exists():
+            return series_folder
+        def_ini = read_nr2003_ini(def_path)
+        return def_ini.get("Series", {}).get("given_name", "").strip() or series_folder
+
+    def _load_translations(self) -> dict:
+        if TRANSLATE_FILE.exists():
+            try:
+                return json.loads(TRANSLATE_FILE.read_text(encoding="utf-8"))
+            except Exception:
+                return {}
+        return {}
+
+    def _translate(self, key: str, fallback: str) -> str:
+        translations = self._load_translations()
+        language = self._settings.get("language", "pt-BR")
+        localized = translations.get(language) or translations.get("pt-BR", {})
+        value = localized.get(key, fallback)
+        return value if isinstance(value, str) else fallback
+
+    def get_initial_state(self):
+        """Retorna temporadas salvas, pasta do jogo, tema e idioma."""
+        game_data = self._scan_game_folder(self._game_dir) if self._game_dir else None
+        return {
+            "game": game_data,
+            "seasons": [name for name in self._seasons.keys()],
+            "theme": {
+                "mode": self._settings.get("theme_mode", "dark"),
+                "palette": self._settings.get("theme_palette", "graphite"),
+            },
+            "language": self._settings.get("language", "pt-BR"),
+            "translations": self._load_translations(),
+        }
+
+    def save_language(self, lang: str):
+        self._settings["language"] = lang or "pt-BR"
+        self._save_settings_disk()
+        if self._window:
+            title = self._translate("app_title", "Season & Race Results Manager")
+            self._window.set_title(f"NR2k3 {title}")
+        return {"language": self._settings["language"]}
+
+    def save_theme(self, mode: str, palette: str):
+        self._settings["theme_mode"] = "light" if mode == "light" else "dark"
+        self._settings["theme_palette"] = palette or "graphite"
+        self._save_settings_disk()
+        return {
+            "mode": self._settings["theme_mode"],
+            "palette": self._settings["theme_palette"],
+        }
+
+    def get_seasons_state(self):
+        """Retorna apenas os nomes das temporadas salvas."""
+        return {"seasons": [name for name in self._seasons.keys()]}
+
+    def get_series_rosters(self, series_folder: str, player_folder: str = ""):
+        """Lista os arquivos .lst disponíveis para uma série e indica o preferido do player."""
+        if not self._game_dir or not series_folder:
+            return {"rosters": [], "selected_roster": ""}
+
+        cars_dir = self._game_dir / "series" / series_folder / "cars"
+        rosters = []
+        if cars_dir.exists():
+            rosters = sorted([f.name for f in cars_dir.iterdir() if f.suffix.lower() == ".lst"])
+
+        selected_roster = ""
+        if player_folder:
+            ini_path = self._game_dir / "players" / player_folder / "player.ini"
+            if ini_path.exists():
+                ini = read_nr2003_ini(ini_path)
+                pref = ini.get(series_folder, {}).get("SelectedRoster", "").strip()
+                if pref in rosters:
+                    selected_roster = pref
+
+        if not selected_roster and rosters:
+            selected_roster = rosters[0]
+
+        return {"rosters": rosters, "selected_roster": selected_roster}
+
+    def create_season(self, name: str, player_folder: str, series_folder: str, roster_file: str):
+        clean = (name or "").strip()
+        if not self._game_dir:
+            return {"error_code": "err_no_game_dir", "error": "Selecione a pasta do jogo antes de criar uma temporada."}
+        if not clean:
+            return {"error_code": "err_missing_season_name", "error": "Informe um nome para a temporada."}
+        if clean in self._seasons:
+            return {
+                "error_code": "err_season_exists",
+                "error": f'A temporada "{clean}" já existe.',
+                "error_args": {"season": clean},
+            }
+        if not player_folder:
+            return {
+                "error_code": "err_missing_player",
+                "error": "Selecione um jogador para a temporada.",
+            }
+        if not series_folder:
+            return {
+                "error_code": "err_missing_series",
+                "error": "Selecione uma série para a temporada.",
+            }
+        if not roster_file:
+            return {
+                "error_code": "err_missing_roster",
+                "error": "Selecione um roster (.lst) para a temporada.",
+            }
+
+        self._seasons[clean] = {
+            "player_folder": player_folder,
+            "player_name": self._get_player_display_name(player_folder),
+            "series_folder": series_folder,
+            "series_name": self._get_series_display_name(series_folder),
+            "roster_file": roster_file,
+            "races": [],
+        }
+        self._save_seasons_disk()
+        return self.get_season_details(clean)
+
+    def delete_season(self, name: str):
+        if name in self._seasons:
+            del self._seasons[name]
+            self._save_seasons_disk()
+        return self.get_seasons_state()
+
+    def get_season_details(self, name: str):
+        if name not in self._seasons:
+            return {
+                "error_code": "err_season_not_found",
+                "error": "Temporada não encontrada.",
+            }
+
+        s = self._seasons[name]
+        races = s.get("races", [])
+        player_folder = s.get("player_folder", "")
+        series_folder = s.get("series_folder", "")
+
+        return {
+            "name": name,
+            "player_folder": player_folder,
+            "player_name": s.get("player_name") or self._get_player_display_name(player_folder),
+            "series_folder": series_folder,
+            "series_name": s.get("series_name") or self._get_series_display_name(series_folder),
+            "roster_file": s.get("roster_file", ""),
+            "races": [
+                {
+                    "filename": r["filename"],
+                    "track": r.get("meta", {}).get("track", "-"),
+                    "date": r.get("meta", {}).get("date", "-"),
+                    "event_id": r.get("event_id", ""),
+                }
+                for r in races
+            ],
+            "standings": compute_standings(races),
+        }
+
+    def import_race_html(self, season_name: str):
+        """Abre diálogo para escolher um ou mais arquivos HTML para importar na temporada."""
+        if season_name not in self._seasons:
+            return {
+                "error_code": "err_season_required_import",
+                "error": "Selecione ou crie uma temporada antes de importar.",
+            }
+
+        initial_dir = ""
+        if self._game_dir and (self._game_dir / "exports_imports").exists():
+            initial_dir = str(self._game_dir / "exports_imports")
+        elif self._game_dir:
+            initial_dir = str(self._game_dir)
+
+        result = self._window.create_file_dialog(
+            webview.FileDialog.OPEN,
+            directory=initial_dir,
+            allow_multiple=True,
+            file_types=(
+                self._translate("file_type_html", "HTML Files (*.html;*.htm)"),
+                self._translate("file_type_all", "All files (*.*)"),
+            ),
+        )
+        if not result:
+            return None
+
+        races = self._seasons[season_name].setdefault("races", [])
+        existing_names = {r["filename"].lower() for r in races}
+        imported = []
+        skipped = []
+
+        imported_items = []
+        for file_path in result:
+            p = Path(file_path)
+            if p.name.lower() in existing_names:
+                skipped.append(p.name)
+                continue
+            parsed = parse_race_html_file(p)
+            parsed["event_id"] = ""
+            races.append(parsed)
+            existing_names.add(p.name.lower())
+            imported.append(p.name)
+            imported_items.append({
+                "filename": p.name,
+                "track": parsed.get("meta", {}).get("track", ""),
+                "date": parsed.get("meta", {}).get("date", ""),
+            })
+
+        self._save_seasons_disk()
+        details = self.get_season_details(season_name)
+        details["imported"] = imported
+        details["imported_items"] = imported_items
+        details["skipped"] = skipped
+        return details
+
+    def get_driver_history(self, season_name: str, driver_key: str):
+        """Retorna os resultados de todas as corridas da temporada para um piloto."""
+        if season_name not in self._seasons:
+            return {
+                "error_code": "err_season_not_found",
+                "error": "Temporada não encontrada.",
+            }
+
+        target = (driver_key or "").strip().lower()
+        history = []
+
+        for r in self._seasons[season_name].get("races", []):
+            race_session = next(
+                (s for s in r.get("sessions", []) if s.get("name", "").lower() == "race"),
+                None,
+            )
+            if not race_session or not race_session.get("rows"):
+                continue
+
+            headers = [h.upper() for h in race_session.get("headers", [])]
+            drv_idx = headers.index("DRIVER") if "DRIVER" in headers else -1
+            if drv_idx == -1:
+                continue
+
+            f_idx = headers.index("F") if "F" in headers else -1
+            s_idx = headers.index("S") if "S" in headers else -1
+            num_idx = headers.index("#") if "#" in headers else -1
+            laps_idx = headers.index("LAPS") if "LAPS" in headers else -1
+            led_idx = headers.index("LED") if "LED" in headers else -1
+            pts_idx = headers.index("POINTS") if "POINTS" in headers else -1
+            status_idx = headers.index("STATUS") if "STATUS" in headers else -1
+
+            for row in race_session["rows"]:
+                if drv_idx >= len(row):
+                    continue
+                if row[drv_idx].strip().lower() != target:
+                    continue
+
+                history.append({
+                    "filename": r.get("filename", ""),
+                    "event_id": r.get("event_id", ""),
+                    "track": r.get("meta", {}).get("track", "-"),
+                    "date": r.get("meta", {}).get("date", "-"),
+                    "car_number": row[num_idx].strip() if num_idx != -1 and num_idx < len(row) else "",
+                    "start": row[s_idx].strip() if s_idx != -1 and s_idx < len(row) else "-",
+                    "finish": row[f_idx].strip() if f_idx != -1 and f_idx < len(row) else "-",
+                    "laps": row[laps_idx].strip() if laps_idx != -1 and laps_idx < len(row) else "-",
+                    "led": row[led_idx].strip() if led_idx != -1 and led_idx < len(row) else "0",
+                    "points": row[pts_idx].strip() if pts_idx != -1 and pts_idx < len(row) else "-",
+                    "status": row[status_idx].strip() if status_idx != -1 and status_idx < len(row) else "-",
+                })
+                break
+
+        return {"races": history}
+
+    def assign_race_event(self, season_name: str, filename: str, event_id: str):
+        if season_name not in self._seasons:
+            return {
+                "error_code": "err_season_not_found",
+                "error": "Temporada não encontrada.",
+            }
+        for r in self._seasons[season_name].get("races", []):
+            if r["filename"] == filename:
+                r["event_id"] = event_id or ""
+                break
+        self._save_seasons_disk()
+        return self.get_season_details(season_name)
+
+    def remove_race_from_season(self, season_name: str, filename: str):
+        if season_name not in self._seasons:
+            return {
+                "error_code": "err_season_not_found",
+                "error": "Temporada não encontrada.",
+            }
+        races = self._seasons[season_name].get("races", [])
+        self._seasons[season_name]["races"] = [
+            r for r in races if r["filename"] != filename
+        ]
+        self._save_seasons_disk()
+        return self.get_season_details(season_name)
+
+    def get_imported_race(self, season_name: str, filename: str):
+        if season_name not in self._seasons:
+            return {
+                "error_code": "err_season_not_found",
+                "error": "Temporada não encontrada.",
+            }
+        race = next(
+            (r for r in self._seasons[season_name].get("races", []) if r["filename"] == filename),
+            None,
+        )
+        if not race:
+            return {
+                "error_code": "err_race_not_found",
+                "error": "Corrida não encontrada nesta temporada.",
+            }
+        return race
+
+    def select_game_folder(self):
+        """Abre diálogo e só aceita uma pasta que contenha 'NR2003.exe'."""
+        result = self._window.create_file_dialog(webview.FileDialog.FOLDER)
+        if not result:
+            return None
+
+        folder = Path(result[0])
+        if not _has_nr2003_exe(folder):
+            return {
+                "error_code": "err_missing_nr2003_exe",
+                "error": "A pasta selecionada não contém o arquivo 'NR2003.exe'. Escolha a pasta principal do jogo.",
+            }
+
+        self._game_dir = folder
+        self._settings["game_dir"] = str(folder)
+        self._save_settings_disk()
+        return self._scan_game_folder(folder)
+
+    def _scan_game_folder(self, folder: Path):
+        players_dir = folder / "players"
+        series_dir = folder / "series"
+
+        players = []
+        if players_dir.exists():
+            for p in sorted(players_dir.iterdir()):
+                ini_path = p / "player.ini"
+                if p.is_dir() and ini_path.exists():
+                    ini = read_nr2003_ini(ini_path)
+                    personal = ini.get("Personal Information", {})
+                    first = personal.get("firstName", "").strip()
+                    last = personal.get("lastName", "").strip()
+                    display_name = f"{first} {last}".strip() or p.name
+                    players.append({"value": p.name, "label": display_name})
+
+        series = []
+        if series_dir.exists():
+            for s in sorted(series_dir.iterdir()):
+                def_path = s / "series.def"
+                if s.is_dir() and def_path.exists():
+                    def_ini = read_nr2003_ini(def_path)
+                    given_name = def_ini.get("Series", {}).get("given_name", "").strip()
+                    series.append({"value": s.name, "label": given_name or s.name})
+
+        return {
+            "game_dir": str(folder),
+            "players": players,
+            "series": series,
+        }
+
+    def get_player_series_info(self, player_folder: str, series_folder: str):
+        if not self._game_dir or not player_folder or not series_folder:
+            return {}
+        ini_path = self._game_dir / "players" / player_folder / "player.ini"
+        if not ini_path.exists():
+            return {}
+
+        data = read_nr2003_ini(ini_path)
+        personal = data.get("Personal Information", {})
+        series_sec = data.get(series_folder, {})
+
+        car_file = series_sec.get("SelectedCarFile", "")
+        roster_file = series_sec.get("SelectedRoster", "")
+        car_info = {}
+        if car_file:
+            car_path = self._game_dir / "series" / series_folder / "cars" / car_file
+            car_info = parse_car_file(car_path)
+
+        return {
+            "player_full_name": f"{personal.get('firstName', '')} {personal.get('lastName', '')}".strip(),
+            "selected_car_file": car_file,
+            "selected_roster": roster_file,
+            "car_info": car_info,
+        }
+
+    def load_series_data(self, series_folder: str, roster_override: str = ""):
+        if not self._game_dir or not series_folder:
+            return {
+                "error_code": "err_game_series_not_defined",
+                "error": "Pasta do jogo ou série não definida.",
+            }
+
+        s_dir = self._game_dir / "series" / series_folder
+        def_path = s_dir / "series.def"
+        season_path = s_dir / "2003season.ini"
+        cars_dir = s_dir / "cars"
+
+        series_name = series_folder
+        if def_path.exists():
+            def_ini = read_nr2003_ini(def_path)
+            series_name = def_ini.get("Series", {}).get("given_name", series_folder)
+
+        season_info = {"name": "", "year": "", "numEvents": ""}
+        tracks = []
+        if season_path.exists():
+            s_ini = read_nr2003_ini(season_path)
+            sec_season = s_ini.get("Season", {})
+            season_info = {
+                "name": sec_season.get("name", ""),
+                "year": sec_season.get("year", ""),
+                "numEvents": sec_season.get("numEvents", ""),
+            }
+
+            event_keys = [
+                k for k in s_ini.keys() if re.match(r"^Event\s*\d+$", k, re.IGNORECASE)
+            ]
+            event_keys.sort(key=lambda x: int(re.findall(r"\d+", x)[0]))
+
+            for ek in event_keys:
+                ev = s_ini[ek]
+                t_dir = ev.get("trackDirectory", "")
+                t_info = self._get_track_ini_info(t_dir)
+                tracks.append({
+                    "event": ek,
+                    "day": ev.get("day", ""),
+                    "month": ev.get("month", ""),
+                    "name": ev.get("name", ""),
+                    "laps": ev.get("numberOfLaps", ""),
+                    "track_dir": t_dir,
+                    "track_name": t_info["track_name"],
+                    "track_length": t_info["track_length"],
+                    "max_starters": t_info["max_starters"],
+                    "speed_limit_mph": t_info["speed_limit_mph"],
+                })
+
+        lst_files = []
+        if cars_dir.exists():
+            lst_files = sorted([f.name for f in cars_dir.iterdir() if f.suffix.lower() == ".lst"])
+
+        chosen_lst = roster_override if roster_override in lst_files else (lst_files[0] if lst_files else "")
+        drivers = []
+        by_num_and_short: dict[str, str] = {}
+        by_short: dict[str, str] = {}
+        by_num: dict[str, str] = {}
+
+        if chosen_lst and cars_dir.exists():
+            lst_path = cars_dir / chosen_lst
+            with open(lst_path, "r", encoding="cp1252", errors="replace") as f:
+                for raw_line in f:
+                    line = raw_line.strip()
+                    if line.startswith("+"):
+                        car_filename = line[1:].strip()
+                        car_info = parse_car_file(cars_dir / car_filename)
+                        drivers.append(car_info)
+
+                        full = car_info.get("full_name", "").strip()
+                        num = car_info.get("car_number", "").strip()
+                        short = _short_key_from_parts(
+                            car_info.get("first_name", ""),
+                            car_info.get("last_name", ""),
+                        )
+                        if full:
+                            if num and short:
+                                by_num_and_short[f"{num}|{short}"] = full
+                            if short and short not in by_short:
+                                by_short[short] = full
+                            if num and num not in by_num:
+                                by_num[num] = full
+
+        return {
+            "series_name": series_name,
+            "season": season_info,
+            "tracks": tracks,
+            "lst_files": lst_files,
+            "active_lst": chosen_lst,
+            "drivers": drivers,
+            "name_map": {
+                "by_num_and_short": by_num_and_short,
+                "by_short": by_short,
+                "by_num": by_num,
+            },
+        }
+
+
+if __name__ == "__main__":
+    api = Api()
+    html_file = ASSETS_DIR / "index.html"
+    icon_file = ASSETS_DIR / "nr2k3n.ico"
+
+    win_w, win_h = 1640, 980
+
+    # Calcula a posição central no monitor principal
+    x = y = None
+    if webview.screens:
+        screen = webview.screens[0]
+        x = max(0, int((screen.width - win_w) / 2))
+        y = max(0, int((screen.height - win_h) / 2))
+
+    window = webview.create_window(
+        f"NR2k3 {api._translate('app_title', 'Season & Race Results Manager')}",
+        url=str(html_file),
+        js_api=api,
+        width=win_w,
+        height=win_h,
+        x=x,
+        y=y,
+        min_size=(960, 620),
+        frameless=True,
+        easy_drag=False,
+    )
+    api.set_window(window)
+    webview.start(icon=str(icon_file) if icon_file.exists() else None,)

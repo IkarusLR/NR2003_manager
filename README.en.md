@@ -1,4 +1,6 @@
-![NR2003 logo](assets/nr2003logo.png)#Gerenciador de Temporadas e Resultados
+![NR2003 logo](assets/nr2003logo.png)
+
+## Season & Race Results Manager
 
 **Language / Idioma:** [Português](README.md) | English
 

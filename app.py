@@ -19,14 +19,19 @@ BASE_DIR = (
     if getattr(sys, "frozen", False)
     else Path(__file__).parent
 )
-ASSETS_DIR = Path(getattr(sys, "_MEIPASS", BASE_DIR)) / "assets"
+BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", BASE_DIR))
+ASSETS_DIR = BUNDLE_DIR / "assets"
+if not ASSETS_DIR.is_dir():
+    ASSETS_DIR = BASE_DIR / "assets"
 DATA_DIR = BASE_DIR / "data"
 SEASONS_FILE = DATA_DIR / "seasons.json"
 SETTINGS_FILE = DATA_DIR / "settings.json"
 TRANSLATE_FILE = ASSETS_DIR / "translate.json"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 TELEMETRY_LOG_FILE = DATA_DIR / "telemetry_log.json"
-TELEMETRY_BRIDGE_EXE = BASE_DIR / "papytelem_bridge.exe"
+TELEMETRY_BRIDGE_EXE = BUNDLE_DIR / "papytelem_bridge.exe"
+if not TELEMETRY_BRIDGE_EXE.is_file():
+    TELEMETRY_BRIDGE_EXE = BASE_DIR / "papytelem_bridge.exe"
 
 
 def strip_ini_comments(value: str) -> str:
@@ -404,7 +409,7 @@ class Api:
                 for extension in (".tga", ".png", ".jpg", ".jpeg", ".webp")
                 if (logo_dir / f"{track_dir}{extension}").is_file()
             ),
-            logo_dir / "default.tga",
+            logo_dir / "default.png",
         )
 
         with Image.open(logo_path) as logo:

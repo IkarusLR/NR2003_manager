@@ -18,8 +18,8 @@ Aplicativo para organizar temporadas e acompanhar resultados do **NASCAR Racing 
 
 ### Tema escuro
 
-![NR2003 Manager no tema escuro](assets/screen_dark.png)
+![NR2003 Manager no tema escuro](docs/screen_dark.png)
 
 ### Tema claro
 
-![NR2003 Manager no tema claro](assets/screen_light.png)
+![NR2003 Manager no tema claro](docs/screen_light.png)

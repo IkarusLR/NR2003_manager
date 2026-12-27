@@ -14,7 +14,13 @@
     "err_game_series_not_defined": "Pasta do jogo ou série não definida.",
     "err_driver_history_load": "Erro ao carregar o histórico do piloto.",
     "options": "⚙ Opções",
+    "launch_game": "▶ Jogar NR2003",
+    "game_running": "● Jogo em execução...",
+    "duration": "Duração",
+    "total_time": "Tempo Total",
+    "total_game_time": "Tempo no Jogo",
     "season": "Temporada",
+    "total":"Total",
     "none": "-- Nenhuma --",
     "select": "-- Selecione --",
     "select_series_first": "-- Selecione uma Série --",
@@ -31,7 +37,7 @@
     "skip": "Pular",
     "confirm": "Confirmar",
     "col_status": "STATUS",
-    "status_completed": "Corrido",
+    "status_completed": "Completada",
     "status_pending": "Pendente",
     "imported_race": "Corrida Importada",
     "imported_races": "Corridas:",
@@ -119,7 +125,9 @@
       "WEATHER": "Clima",
       "AVERAGE SPEED": "Velocidade Média",
       "TIME OF RACE": "Tempo de Corrida",
-      "MARGIN OF VICTORY": "Margem de Vitória"
+      "MARGIN OF VICTORY": "Margem de Vitória",
+      "PITSTOP FREQUENCY": "FREQUÊNCIA DE PITSTOP",
+      "AI STRENGTH": "FORÇA DA IA"
     },
     "headers": {
       "F": "POS",
@@ -136,7 +144,8 @@
       "DELTA": "DIFERENÇA",
       "PENALTY": "PENALIDADE",
       "REASON": "MOTIVO",
-      "LAP": "VOLTA"
+      "LAP": "VOLTA",
+      "BEST LAP": "MELHOR VOLTA"
     },
     "statuses": {
       "running": "Terminou",
@@ -192,6 +201,12 @@
     "err_game_series_not_defined": "Game folder or series is not set.",
     "err_driver_history_load": "Failed to load driver history.",
     "options": "⚙ Settings",
+    "launch_game": "▶ Play NR2003",
+    "game_running": "● Game running...",
+    "duration": "Duration",
+    "total_time": "Total Time",
+    "total_game_time": "In-game Time",
+    "total": "Total",
     "season": "Season",
     "none": "-- None --",
     "select": "-- Select --",
@@ -294,7 +309,9 @@
       "WEATHER": "Weather",
       "AVERAGE SPEED": "Average Speed",
       "TIME OF RACE": "Time of Race",
-      "MARGIN OF VICTORY": "Margin of Victory"
+      "MARGIN OF VICTORY": "Margin of Victory",
+      "PITSTOP FREQUENCY": "Pit Stop Frequency",
+      "AI STRENGTH": "AI Strength"
     },
     "headers": {
       "F": "F",
@@ -311,7 +328,8 @@
       "DELTA": "DELTA",
       "PENALTY": "PENALTY",
       "REASON": "REASON",
-      "LAP": "LAP"
+      "LAP": "LAP",
+      "BEST LAP": "BEST LAP"
     },
     "statuses": {
       "running": "Running",
@@ -367,6 +385,12 @@
     "err_game_series_not_defined": "No se ha definido la carpeta del juego o la serie.",
     "err_driver_history_load": "No se pudo cargar el historial del piloto.",
     "options": "⚙ Opciones",
+    "launch_game": "▶ Jugar NR2003",
+    "game_running": "● Juego en ejecución...",
+    "duration": "Duración",
+    "total_time": "Tiempo total",
+    "total_game_time": "Tiempo en el juego",
+    "total": "Total",
     "season": "Temporada",
     "none": "-- Ninguna --",
     "select": "-- Seleccionar --",
@@ -396,7 +420,7 @@
     "view_result": "Ver Resultado",
     "remove": "Eliminar",
     "delete_season_title": "Eliminar temporada",
-    "empty_championship": "Haz clic en <strong>Nueva Temporada</strong> para crear una temporada y luego en <strong>Importar Nueva Corrida</strong> para agregar los resultados.",
+    "empty_championship": "Haz clic en <strong>Nueva Temporada</strong> para crear una temporada y luego en <strong>Importar Nueva Carrera</strong> para agregar los resultados.",
     "empty_championship_races": "No hay carreras importadas en esta temporada. Haz clic en <strong>Importar Nueva Carrera</strong> para añadir resultados.",
     "empty_results": "Importa un archivo HTML en la temporada activa y selecciónalo en <strong>Carrera Importada</strong>.",
     "empty_results_select": "Selecciona una carrera importada.",
@@ -469,7 +493,9 @@
       "WEATHER": "Clima",
       "AVERAGE SPEED": "Velocidad Media",
       "TIME OF RACE": "Duración de la Carrera",
-      "MARGIN OF VICTORY": "Margen de Victoria"
+      "MARGIN OF VICTORY": "Margen de Victoria",
+      "PITSTOP FREQUENCY": "Frecuencia de paradas en boxes",
+      "AI STRENGTH": "Fuerza de la IA"
     },
     "headers": {
       "F": "POS",
@@ -486,7 +512,8 @@
       "DELTA": "DIFERENCIA",
       "PENALTY": "PENALIZACIÓN",
       "REASON": "MOTIVO",
-      "LAP": "VUELTA"
+      "LAP": "VUELTA",
+      "BEST LAP": "MEJOR VUELTA"
     },
     "statuses": {
       "running": "Finalizó",
@@ -542,6 +569,12 @@
     "err_game_series_not_defined": "尚未设置游戏文件夹或系列赛。",
     "err_driver_history_load": "无法加载车手历史记录。",
     "options": "⚙ 选项",
+    "launch_game": "▶ 启动 NR2003",
+    "game_running": "● 游戏运行中...",
+    "duration": "时长",
+    "total_time": "总时间",
+    "total_game_time": "游戏内时间",
+    "total": "总计",
     "season": "赛季",
     "none": "-- 无 --",
     "select": "-- 请选择 --",
@@ -644,7 +677,9 @@
       "WEATHER": "天气",
       "AVERAGE SPEED": "平均速度",
       "TIME OF RACE": "比赛用时",
-      "MARGIN OF VICTORY": "获胜差距"
+      "MARGIN OF VICTORY": "获胜差距",
+      "PITSTOP FREQUENCY": "进站频率",
+      "AI STRENGTH": "AI 强度"
     },
     "headers": {
       "F": "排名",
@@ -661,7 +696,8 @@
       "DELTA": "差值",
       "PENALTY": "处罚",
       "REASON": "原因",
-      "LAP": "圈"
+      "LAP": "圈",
+      "BEST LAP": "最快圈速"
     },
     "statuses": {
       "running": "完赛",
@@ -717,6 +753,12 @@
     "err_game_series_not_defined": "गेम फ़ोल्डर या सीरीज़ सेट नहीं है।",
     "err_driver_history_load": "ड्राइवर का इतिहास लोड नहीं हो सका।",
     "options": "⚙ विकल्प",
+    "launch_game": "▶ NR2003 चलाएँ",
+    "game_running": "● गेम चल रहा है...",
+    "duration": "अवधि",
+    "total_time": "कुल समय",
+    "total_game_time": "गेम में समय",
+    "total": "कुल",
     "event_modal_title": "कैलेंडर से जोड़ें",
     "event_modal_label": "2003season.ini में इवेंट",
     "event_no_exact_match": "कोई सटीक ट्रैक नहीं मिला; मैन्युअल रूप से चुनें",
@@ -819,7 +861,9 @@
       "WEATHER": "मौसम",
       "AVERAGE SPEED": "औसत गति",
       "TIME OF RACE": "रेस का समय",
-      "MARGIN OF VICTORY": "जीत का अंतर"
+      "MARGIN OF VICTORY": "जीत का अंतर",
+      "PITSTOP FREQUENCY": "पिट स्टॉप की आवृत्ति",
+      "AI STRENGTH": "AI की ताकत"
     },
     "headers": {
       "F": "स्थान",
@@ -836,7 +880,8 @@
       "DELTA": "अंतर",
       "PENALTY": "दंड",
       "REASON": "कारण",
-      "LAP": "लैप"
+      "LAP": "लैप",
+      "BEST LAP": "सर्वश्रेष्ठ लैप"
     },
     "statuses": {
       "running": "रेस पूरी की",
@@ -898,6 +943,12 @@
     "err_game_series_not_defined": "مجلد اللعبة أو السلسلة غير محدد.",
     "err_driver_history_load": "تعذر تحميل سجل السائق.",
     "options": "⚙ الخيارات",
+    "launch_game": "▶ تشغيل NR2003",
+    "game_running": "● اللعبة قيد التشغيل...",
+    "duration": "المدة",
+    "total_time": "الوقت الإجمالي",
+    "total_game_time": "الوقت داخل اللعبة",
+    "total": "الإجمالي",
     "season": "الموسم",
     "none": "-- لا شيء --",
     "nav_prev": "السابق",
@@ -994,7 +1045,9 @@
       "WEATHER": "الطقس",
       "AVERAGE SPEED": "متوسط السرعة",
       "TIME OF RACE": "مدة السباق",
-      "MARGIN OF VICTORY": "هامش الفوز"
+      "MARGIN OF VICTORY": "هامش الفوز",
+      "PITSTOP FREQUENCY": "معدل التوقف في حارة الصيانة",
+      "AI STRENGTH": "قوة الذكاء الاصطناعي"
     },
     "headers": {
       "F": "المركز",
@@ -1011,7 +1064,8 @@
       "DELTA": "الفرق",
       "PENALTY": "العقوبة",
       "REASON": "السبب",
-      "LAP": "اللفة"
+      "LAP": "اللفة",
+      "BEST LAP": "أفضل لفة"
     },
     "statuses": {
       "running": "أنهى السباق",
@@ -1073,6 +1127,12 @@
     "err_game_series_not_defined": "Le dossier du jeu ou la série n’est pas défini.",
     "err_driver_history_load": "Impossible de charger l’historique du pilote.",
     "options": "⚙ Options",
+    "launch_game": "▶ Jouer à NR2003",
+    "game_running": "● Jeu en cours d’exécution...",
+    "duration": "Durée",
+    "total_time": "Temps total",
+    "total_game_time": "Temps de jeu",
+    "total": "Total",
     "nav_prev": "Précédent",
     "nav_next": "Suivant",
     "season": "Saison",
@@ -1096,7 +1156,7 @@
     "view_result": "Voir le Résultat",
     "remove": "Supprimer",
     "delete_season_title": "Supprimer la saison",
-    "empty_championship": "Cliquez sur <strong>Nouvelle Saison</strong> pour créer une saison, puis sur <strong>Importar Nouvelle Course</strong> pour ajouter les résultats.",
+    "empty_championship": "Cliquez sur <strong>Nouvelle Saison</strong> pour créer une saison, puis sur <strong>Importer une Nouvelle Course</strong> pour ajouter les résultats.",
     "empty_championship_races": "Aucune course importée dans cette saison. Cliquez sur <strong>Importer une Nouvelle Course</strong> pour ajouter des résultats.",
     "empty_results": "Importez un fichier HTML dans la saison active et sélectionnez-le dans <strong>Course Importée</strong>.",
     "empty_results_select": "Sélectionnez une course importée.",
@@ -1169,7 +1229,9 @@
       "WEATHER": "Météo",
       "AVERAGE SPEED": "Vitesse Moyenne",
       "TIME OF RACE": "Durée de la Course",
-      "MARGIN OF VICTORY": "Marge de Victoire"
+      "MARGIN OF VICTORY": "Marge de Victoire",
+      "PITSTOP FREQUENCY": "Fréquence des arrêts au stand",
+      "AI STRENGTH": "Force de l’IA"
     },
     "headers": {
       "F": "POS",
@@ -1186,7 +1248,8 @@
       "DELTA": "DIFFÉRENCE",
       "PENALTY": "PÉNALITÉ",
       "REASON": "MOTIF",
-      "LAP": "TOUR"
+      "LAP": "TOUR",
+      "BEST LAP": "MEILLEUR TOUR"
     },
     "statuses": {
       "running": "A terminé",

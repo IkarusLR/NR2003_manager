@@ -1,0 +1,1269 @@
+    let currentGameData = null;
+    let currentPlayerInfo = {};
+    let currentSeasonName = '';
+    let currentSeasonDetails = null;
+    let currentSeriesData = null;
+    let loadedRaceData = null;
+    let currentSessionIndex = 0;
+    let driverNameMap = { by_num_and_short: {}, by_short: {}, by_num: {} };
+
+    function setText(id, value) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = value;
+    }
+
+    let assignQueue = [];
+    let currentAssignItem = null;
+
+    function queueEventAssignment(items) {
+      if (!items || !items.length || !currentSeriesData || !currentSeriesData.tracks.length) return;
+      assignQueue = [...items];
+      openNextEventAssignModal();
+    }
+
+    function openNextEventAssignModal() {
+      if (!assignQueue.length) {
+        currentAssignItem = null;
+        document.getElementById('eventAssignModal').classList.remove('open');
+        return;
+      }
+
+      currentAssignItem = assignQueue.shift();
+      const htmlTrack = (currentAssignItem.track || '').trim();
+      const htmlTrackLow = htmlTrack.toLowerCase();
+
+      const completedEvents = new Set(
+        (currentSeasonDetails?.races || [])
+          .map(r => r.event_id)
+          .filter(Boolean)
+      );
+
+      // Tenta casar meta.track com track_name do track.ini
+      const allTracks = currentSeriesData.tracks || [];
+      let matches = allTracks.filter(ev =>
+        htmlTrackLow && (ev.track_name || '').trim().toLowerCase() === htmlTrackLow
+      );
+
+      // Fallback: se não achar exatamente igual, mostra todos os eventos do calendário
+      const exactMatch = matches.length > 0;
+      if (!exactMatch) matches = allTracks;
+
+      const infoEl = document.getElementById('eventModalInfo');
+      if (infoEl) {
+        infoEl.textContent = exactMatch
+          ? `${currentAssignItem.filename} — ${htmlTrack} (${currentAssignItem.date})`
+          : `${currentAssignItem.filename} — ${htmlTrack || '-'} (${t('event_no_exact_match', 'nenhuma pista exata encontrada; selecione manualmente')})`;
+      }
+
+      const sel = document.getElementById('eventAssignSelect');
+      sel.innerHTML = '';
+      for (const ev of matches) {
+        const done = completedEvents.has(ev.event);
+        const opt = document.createElement('option');
+        opt.value = ev.event;
+        const doneTag = done ? ` [${t('status_completed', 'Corrido')}]` : '';
+        opt.textContent = `${ev.day}/${ev.month} — ${ev.name} (${ev.track_name || ev.track_dir})${doneTag}`;
+        sel.appendChild(opt);
+      }
+
+      // Pré-seleciona automaticamente o primeiro evento ainda não corrido
+      const firstPending = matches.find(ev => !completedEvents.has(ev.event));
+      if (firstPending) sel.value = firstPending.event;
+
+      document.getElementById('eventAssignModal').classList.add('open');
+    }
+
+    async function confirmAssignEvent() {
+      if (!currentAssignItem || !currentSeasonName) return;
+      const eventId = document.getElementById('eventAssignSelect').value;
+      const details = await window.pywebview.api.assign_race_event(
+        currentSeasonName,
+        currentAssignItem.filename,
+        eventId
+      );
+      if (details && (details.error || details.error_code)) {
+        showAlert(getErrorText(details));
+        return;
+      }
+      if (details && !details.error) {
+        currentSeasonDetails = details;
+        renderSeriesData(currentSeriesData, false);
+      }
+      openNextEventAssignModal();
+    }
+
+    function skipAssignEvent() {
+      openNextEventAssignModal();
+    }
+
+    function formatDurationHM(totalSeconds) {
+      const sec = Math.max(0, Math.round(Number(totalSeconds) || 0));
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    async function launchGame() {
+      const btn = document.getElementById('btnLaunchGame');
+      const res = await window.pywebview.api.launch_game();
+      if (!res) return;
+      if (res.error || res.error_code) {
+        showAlert(getErrorText(res));
+        return;
+      }
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = t('game_running', '● Jogo em execução...');
+      }
+      const poll = setInterval(async () => {
+        const st = await window.pywebview.api.get_game_status();
+        if (!st || !st.running) {
+          clearInterval(poll);
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = t('launch_game', '▶ Jogar NR2003');
+          }
+        }
+      }, 3000);
+    }
+
+    function updateNavButtons() {
+      const pairs = [
+        { selectId: 'seasonSelect', prevId: 'btnPrevSeason', nextId: 'btnNextSeason' },
+        { selectId: 'importedRaceSelect', prevId: 'btnPrevRace', nextId: 'btnNextRace' },
+      ];
+
+      for (const { selectId, prevId, nextId } of pairs) {
+        const sel = document.getElementById(selectId);
+        const prevBtn = document.getElementById(prevId);
+        const nextBtn = document.getElementById(nextId);
+        if (!sel || !prevBtn || !nextBtn) continue;
+
+        const validIndices = [...sel.options]
+          .map((opt, idx) => (opt.value ? idx : -1))
+          .filter(idx => idx !== -1);
+
+        if (validIndices.length <= 1) {
+          prevBtn.disabled = true;
+          nextBtn.disabled = true;
+          continue;
+        }
+
+        const currentIdx = sel.selectedIndex;
+        const posInValid = validIndices.indexOf(currentIdx);
+
+        if (posInValid === -1) {
+          // Está em "-- Nenhuma --": permite ir para o primeiro ou último
+          prevBtn.disabled = false;
+          nextBtn.disabled = false;
+        } else {
+          prevBtn.disabled = posInValid <= 0;
+          nextBtn.disabled = posInValid >= validIndices.length - 1;
+        }
+      }
+    }
+
+    async function stepSelect(selectId, delta, callback) {
+      const sel = document.getElementById(selectId);
+      if (!sel) return;
+
+      const validIndices = [...sel.options]
+        .map((opt, idx) => (opt.value ? idx : -1))
+        .filter(idx => idx !== -1);
+
+      if (!validIndices.length) return;
+
+      const posInValid = validIndices.indexOf(sel.selectedIndex);
+      let nextPos;
+
+      if (posInValid === -1) {
+        nextPos = delta > 0 ? 0 : validIndices.length - 1;
+      } else {
+        nextPos = posInValid + delta;
+      }
+
+      if (nextPos < 0 || nextPos >= validIndices.length) return;
+
+      sel.selectedIndex = validIndices[nextPos];
+      updateNavButtons();
+      if (typeof callback === 'function') await callback();
+    }
+
+    let allTranslations = {};
+    let currentLang = 'pt-BR';
+
+    function dict() {
+      return allTranslations[currentLang] || allTranslations['pt-BR'] || {};
+    }
+
+    function t(key, fallback = '') {
+      const d = dict();
+      return d[key] !== undefined ? d[key] : (fallback || key);
+    }
+
+    function tf(key, values, fallback = '') {
+      return Object.entries(values).reduce(
+        (text, [name, value]) => text.split(`{${name}}`).join(String(value)),
+        t(key, fallback)
+      );
+    }
+
+    function tSession(name) {
+      const map = dict().sessions || {};
+      return map[(name || '').trim().toLowerCase()] || name;
+    }
+
+    function tStat(label) {
+      const map = dict().stats || {};
+      return map[(label || '').trim().toUpperCase()] || label;
+    }
+
+    function tHeader(header) {
+      const map = dict().headers || {};
+      return map[(header || '').trim().toUpperCase()] || header;
+    }
+
+    function tStatus(status) {
+      const map = dict().statuses || {};
+      return map[(status || '').trim().toLowerCase()] || status;
+    }
+
+    function populateLanguageSelect() {
+      const sel = document.getElementById('langSelect');
+      if (!sel) return;
+      sel.innerHTML = '';
+      for (const [code, data] of Object.entries(allTranslations)) {
+        const opt = document.createElement('option');
+        opt.value = code;
+        opt.textContent = data.name || code;
+        sel.appendChild(opt);
+      }
+      sel.value = currentLang;
+    }
+
+    function applyLanguage(lang) {
+      if (allTranslations[lang]) {
+        currentLang = lang;
+      } else {
+        const first = Object.keys(allTranslations)[0];
+        if (first) currentLang = first;
+      }
+
+      document.documentElement.lang = currentLang;
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        el.textContent = t(el.dataset.i18n, el.textContent);
+      });
+      document.querySelectorAll('[data-i18n-html]').forEach(el => {
+        el.innerHTML = t(el.dataset.i18nHtml, el.innerHTML);
+      });
+      document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+        el.placeholder = t(el.dataset.i18nPlaceholder, el.placeholder);
+      });
+      document.querySelectorAll('[data-i18n-title]').forEach(el => {
+        el.title = t(el.dataset.i18nTitle, el.title);
+      });
+
+      const sel = document.getElementById('langSelect');
+      if (sel) sel.value = currentLang;
+
+      // Atualiza também os textos gerados dinamicamente nas tabelas
+      if (typeof rerenderLoadedViews === 'function') rerenderLoadedViews(true);
+      if (!currentSeasonName) clearSeasonDisplay();
+    }
+
+    async function changeLanguage(lang) {
+      applyLanguage(lang);
+      await window.pywebview.api.save_language(currentLang);
+    }
+
+    const PALETTES = [
+      { id: 'graphite',  label: 'Graphite',  color: '#d9534a' },
+      { id: 'stone',     label: 'Stone',     color: '#ecbe72' },
+      { id: 'gold',      label: 'Gold',      color: '#d4a64a' },
+      { id: 'forest',    label: 'Forest',    color: '#7cc16a' },
+      { id: 'crimson',   label: 'Crimson',   color: '#e0563c' },
+      { id: 'ocean',     label: 'Ocean',     color: '#3cb9c6' },
+      { id: 'abyss',     label: 'Abyss',     color: '#9b7cf0' },
+      { id: 'pailune',   label: 'Pailune',   color: '#8fb8e8' },
+      { id: 'sunset',    label: 'Sunset',    color: '#f0954a' },
+      { id: 'rose',      label: 'Rose',      color: '#e06c95' },
+      { id: 'parchment', label: 'Parchment', color: '#c79a55' },
+    ];
+
+    let currentTheme = { mode: 'dark', palette: 'graphite' };
+
+    function applyTheme(mode, palette) {
+      currentTheme = {
+        mode: mode === 'light' ? 'light' : 'dark',
+        palette: palette || 'graphite',
+      };
+
+      if (currentTheme.mode === 'light') {
+        document.body.setAttribute('data-mode', 'light');
+      } else {
+        document.body.removeAttribute('data-mode');
+      }
+
+      if (currentTheme.palette && currentTheme.palette !== 'graphite') {
+        document.body.setAttribute('data-palette', currentTheme.palette);
+      } else {
+        document.body.removeAttribute('data-palette');
+      }
+
+      const btnDark = document.getElementById('btnModeDark');
+      const btnLight = document.getElementById('btnModeLight');
+      if (btnDark) btnDark.classList.toggle('active', currentTheme.mode === 'dark');
+      if (btnLight) btnLight.classList.toggle('active', currentTheme.mode === 'light');
+
+      document.querySelectorAll('.palette-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.palette === currentTheme.palette);
+      });
+    }
+
+    function buildPaletteButtons() {
+      const grid = document.getElementById('paletteGrid');
+      if (!grid) return;
+      grid.innerHTML = PALETTES.map(p => `
+        <button class="palette-btn" data-palette="${p.id}" onclick="setThemePalette('${p.id}')">
+          <span class="palette-swatch" style="background:${p.color};"></span>
+          <span>${p.label}</span>
+        </button>`).join('');
+    }
+
+    async function setThemeMode(mode) {
+      applyTheme(mode, currentTheme.palette);
+      await window.pywebview.api.save_theme(currentTheme.mode, currentTheme.palette);
+    }
+
+    async function setThemePalette(palette) {
+      applyTheme(currentTheme.mode, palette);
+      await window.pywebview.api.save_theme(currentTheme.mode, currentTheme.palette);
+    }
+
+    function openSettingsModal() {
+      const pathEl = document.getElementById('settingsGamePath');
+      if (pathEl) {
+        pathEl.textContent = currentGameData ? currentGameData.game_dir : t('settings_no_folder');
+      }
+      populateGameExeSelect(); // <-- adicione esta linha
+      applyTheme(currentTheme.mode, currentTheme.palette);
+      document.getElementById('settingsModal').classList.add('open');
+    }
+
+    function populateGameExeSelect() {
+      const sel = document.getElementById('settingsGameExe');
+      if (!sel) return;
+      const exes = currentGameData?.executables || [];
+      if (!exes.length) {
+        sel.innerHTML = `<option value="">--</option>`;
+        sel.disabled = true;
+        return;
+      }
+      sel.disabled = false;
+      sel.innerHTML = exes
+        .map(name => `<option value="${name.replace(/"/g, '&quot;')}">${name}</option>`)
+        .join('');
+      const selected = currentGameData?.game_exe || exes[0];
+      if (selected) sel.value = selected;
+    }
+
+    async function saveGameExe(exeName) {
+      if (!exeName) return;
+      const res = await window.pywebview.api.save_game_exe(exeName);
+      if (res && (res.error || res.error_code)) {
+        showAlert(getErrorText(res));
+        return;
+      }
+      if (currentGameData) {
+        currentGameData.game_exe = res.game_exe;
+      }
+    }
+
+    function closeSettingsModal() {
+      document.getElementById('settingsModal').classList.remove('open');
+    }
+
+    window.addEventListener('pywebviewready', async () => {
+      buildPaletteButtons();
+      const state = await window.pywebview.api.get_initial_state();
+
+      allTranslations = state.translations || {};
+      populateLanguageSelect();
+      applyLanguage(state.language || 'pt-BR');
+
+      if (state.theme) {
+        applyTheme(state.theme.mode, state.theme.palette);
+      } else {
+        applyTheme('dark', 'graphite');
+      }
+      if (state.game) {
+        currentGameData = state.game;
+        setText('settingsGamePath', state.game.game_dir);
+      }
+      await refreshSeasons();
+    });
+
+    function switchTab(name) {
+      document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === `tab-${name}`));
+    }
+
+    function fillSelect(id, items, keepEmpty = true, emptyLabel = t('select')) {
+      const sel = document.getElementById(id);
+      sel.innerHTML = keepEmpty ? `<option value="">${emptyLabel}</option>` : '';
+      for (const item of items) {
+        const opt = document.createElement('option');
+        if (typeof item === 'object' && item !== null) {
+          opt.value = item.value;
+          opt.textContent = item.label;
+        } else {
+          opt.value = item;
+          opt.textContent = item;
+        }
+        sel.appendChild(opt);
+      }
+      updateNavButtons();
+    }
+
+    function resolveFullDriverName(carNum, rawName) {
+      const car = currentPlayerInfo.car_info || {};
+      const playerNum = (car.car_number || '').trim();
+      const playerName = (currentPlayerInfo.player_full_name || '').trim();
+      const num = (carNum || '').trim();
+      const short = (rawName || '').trim().toLowerCase();
+
+      // Se o número do carro for o que o player está usando, mostra o nome do player
+      if (playerName && playerNum && num === playerNum) {
+        return playerName;
+      }
+
+      if (num && short && driverNameMap.by_num_and_short[`${num}|${short}`]) {
+        return driverNameMap.by_num_and_short[`${num}|${short}`];
+      }
+      if (short && driverNameMap.by_short[short]) {
+        return driverNameMap.by_short[short];
+      }
+      if (num && driverNameMap.by_num[num]) {
+        return driverNameMap.by_num[num];
+      }
+      return rawName || '-';
+    }
+
+    function rerenderLoadedViews(rerenderSeries = false) {
+      if (currentSeasonDetails) renderChampionship(currentSeasonDetails);
+      if (loadedRaceData) renderRaceSession(currentSessionIndex);
+      if (rerenderSeries && currentSeriesData) {
+        renderSeriesData(currentSeriesData, false);
+      }
+    }
+
+    function showAlert(message, titleKey = 'alert_title') {
+      const titleEl = document.getElementById('alertTitle');
+      const msgEl = document.getElementById('alertMessage');
+      const modal = document.getElementById('alertModal');
+      if (!modal || !msgEl) return;
+
+      if (titleEl) titleEl.textContent = t(titleKey, 'Aviso');
+      msgEl.textContent = message;
+      modal.classList.add('open');
+    }
+
+    function closeAlertModal() {
+      const modal = document.getElementById('alertModal');
+      if (modal) modal.classList.remove('open');
+    }
+
+    function getErrorText(res) {
+      if (res && res.error_code) {
+        return tf(
+          res.error_code,
+          res.error_args || {},
+          res.error || res.error_code
+        );
+      }
+      return (res && res.error) ? res.error : '';
+    }
+
+    function clearSeasonDisplay() {
+      currentSeasonName = '';
+      currentSeasonDetails = null;
+      currentSeriesData = null;
+      currentPlayerInfo = {};
+      loadedRaceData = null;
+      driverNameMap = { by_num_and_short: {}, by_short: {}, by_num: {} };
+
+      document.getElementById('btnDeleteSeason').style.display = 'none';
+      document.getElementById('lblPlayer').textContent = '-';
+      document.getElementById('lblSeries').textContent = '-';
+      document.getElementById('lblRoster').textContent = '-';
+      document.getElementById('sumSeasonName').textContent = '-';
+      document.getElementById('sumRaceCount').textContent = '0';
+      document.getElementById('sumSeries').textContent = '-';
+      document.getElementById('sumPlayerCar').textContent = '-';
+      document.getElementById('sumDrivers').textContent = '0';
+
+      fillSelect('importedRaceSelect', [], true, t('none'));
+
+      const ch = document.getElementById('championshipContainer');
+      ch.className = 'empty';
+      ch.innerHTML = t('empty_championship');
+
+      document.getElementById('resultsContainer').className = 'empty';
+      document.getElementById('resultsContainer').innerHTML = t('empty_results');
+
+      document.getElementById('driversContainer').className = 'empty';
+      document.getElementById('driversContainer').textContent = t('empty_drivers');
+
+      document.getElementById('tracksContainer').className = 'empty';
+      document.getElementById('tracksContainer').innerHTML = t('empty_tracks');
+      updateNavButtons();
+    }
+
+    async function openSeasonModal() {
+      if (!currentGameData) {
+        alert(t('missing_game_folder_before_season'));
+        return;
+      }
+
+      document.getElementById('newSeasonName').value = '';
+      fillSelect('modalPlayerSelect', currentGameData.players, false);
+      fillSelect('modalSeriesSelect', currentGameData.series, false);
+      document.getElementById('seasonModal').classList.add('open');
+
+      await onModalSeriesOrPlayerChange();
+      setTimeout(() => document.getElementById('newSeasonName').focus(), 50);
+    }
+
+    async function onModalSeriesOrPlayerChange() {
+      const player = document.getElementById('modalPlayerSelect').value;
+      const series = document.getElementById('modalSeriesSelect').value;
+      if (!series) {
+        fillSelect('modalRosterSelect', [], true, t('select_series_first'));
+        return;
+      }
+      const res = await window.pywebview.api.get_series_rosters(series, player);
+      fillSelect('modalRosterSelect', res.rosters || [], false);
+      if (res.selected_roster) {
+        document.getElementById('modalRosterSelect').value = res.selected_roster;
+      }
+    }
+
+    function closeSeasonModal() {
+      document.getElementById('seasonModal').classList.remove('open');
+    }
+
+    async function refreshSeasons(selectName = '') {
+      const state = await window.pywebview.api.get_seasons_state();
+      fillSelect('seasonSelect', state.seasons, true, t('none'));
+
+      const target = selectName || (state.seasons.length ? state.seasons[0] : '');
+      if (target) {
+        document.getElementById('seasonSelect').value = target;
+        currentSeasonName = target;
+        await loadSeasonDetails(target);
+      } else {
+        clearSeasonDisplay();
+      }
+    }
+
+    async function confirmCreateSeason() {
+      const name = document.getElementById('newSeasonName').value.trim();
+      const player = document.getElementById('modalPlayerSelect').value;
+      const series = document.getElementById('modalSeriesSelect').value;
+      const roster = document.getElementById('modalRosterSelect').value;
+
+      const res = await window.pywebview.api.create_season(name, player, series, roster);
+      if (res.error || res.error_code) {
+        showAlert(getErrorText(res));
+        return;
+      }
+      closeSeasonModal();
+      await refreshSeasons(res.name);
+      switchTab('championship');
+    }
+
+    async function deleteCurrentSeason() {
+      if (!currentSeasonName) return;
+      if (!confirm(tf('delete_season_confirm', { season: currentSeasonName }))) return;
+      await window.pywebview.api.delete_season(currentSeasonName);
+      await refreshSeasons();
+    }
+
+    async function onSeasonChange() {
+      const name = document.getElementById('seasonSelect').value;
+      loadedRaceData = null;
+      currentSessionIndex = 0;
+      if (!name) {
+        clearSeasonDisplay();
+        return;
+      }
+      currentSeasonName = name;
+      document.getElementById('importedRaceSelect').value = '';
+      const resultsContainer = document.getElementById('resultsContainer');
+      resultsContainer.className = 'empty';
+      resultsContainer.innerHTML = t('empty_results_select');
+      await loadSeasonDetails(name);
+      updateNavButtons();
+    }
+
+    async function loadSeasonDetails(name) {
+      const details = await window.pywebview.api.get_season_details(name);
+      if (details.error || details.error_code) {
+        showAlert(getErrorText(details));
+        return;
+      }
+      currentSeasonDetails = details;
+
+      document.getElementById('btnDeleteSeason').style.display = 'inline-block';
+      document.getElementById('lblPlayer').textContent = details.player_name || '-';
+      document.getElementById('lblSeries').textContent = details.series_name || '-';
+      document.getElementById('lblRoster').textContent = details.roster_file || '-';
+
+      document.getElementById('sumSeasonName').textContent = details.name;
+      document.getElementById('sumRaceCount').textContent = details.races.length;
+      document.getElementById('sumSeries').textContent = details.series_name || '-';
+
+      const raceOpts = details.races.map(r => ({
+        value: r.filename,
+        label: `${r.track !== '-' ? r.track : r.filename}`
+      }));
+      fillSelect('importedRaceSelect', raceOpts, true, t('none'));
+
+      // Carrega os dados da série/roster/player fixos desta temporada
+      driverNameMap = { by_num_and_short: {}, by_short: {}, by_num: {} };
+      currentPlayerInfo = {};
+      document.getElementById('sumPlayerCar').textContent = '-';
+      document.getElementById('sumDrivers').textContent = '0';
+
+      if (currentGameData && details.series_folder) {
+        if (details.player_folder) {
+          currentPlayerInfo = await window.pywebview.api.get_player_series_info(
+            details.player_folder,
+            details.series_folder
+          );
+          const car = currentPlayerInfo.car_info || {};
+          const num = car.car_number ? `#${car.car_number.trim()} ` : '';
+          const playerName = currentPlayerInfo.player_full_name || car.full_name || currentPlayerInfo.selected_car_file || '-';
+          document.getElementById('sumPlayerCar').textContent = `${num}${playerName}`;
+        }
+
+        const seriesData = await window.pywebview.api.load_series_data(
+          details.series_folder,
+          details.roster_file || ''
+        );
+        if (seriesData.error || seriesData.error_code) {
+          showAlert(getErrorText(seriesData));
+          return;
+        }
+        renderSeriesData(seriesData);
+      }
+
+      renderChampionship(details);
+    }
+
+    async function importHtml() {
+      if (!currentSeasonName) {
+        alert(t('season_required_before_import'));
+        openSeasonModal();
+        return;
+      }
+      const res = await window.pywebview.api.import_race_html(currentSeasonName);
+      if (!res) return;
+      if (res.error || res.error_code) {
+        showAlert(getErrorText(res));
+        return;
+      }
+
+      if (res.skipped && res.skipped.length) {
+        alert(tf('imported_duplicates', { files: res.skipped.join(', ') }));
+      }
+
+      await refreshSeasons(currentSeasonName);
+      if (res.imported && res.imported.length) {
+        document.getElementById('importedRaceSelect').value = res.imported[0];
+        await onImportedRaceSelect();
+      }
+      switchTab('championship');
+      queueEventAssignment(res.imported_items);
+    }
+
+    async function removeSelectedRaceFromChamp() {
+      const sel = document.getElementById('champRaceSelect');
+      if (!sel || !sel.value || !currentSeasonName) return;
+      const filename = sel.value;
+      if (!confirm(tf('remove_race_confirm', {
+        filename,
+        season: currentSeasonName,
+      }))) return;
+      await window.pywebview.api.remove_race_from_season(currentSeasonName, filename);
+      if (loadedRaceData && loadedRaceData.filename === filename) {
+        loadedRaceData = null;
+        document.getElementById('resultsContainer').className = 'empty';
+        document.getElementById('resultsContainer').innerHTML = t('empty_results_select');
+      }
+      await refreshSeasons(currentSeasonName);
+    }
+
+    async function openSelectedRaceFromChamp() {
+      const sel = document.getElementById('champRaceSelect');
+      if (!sel || !sel.value) return;
+      document.getElementById('importedRaceSelect').value = sel.value;
+      await onImportedRaceSelect();
+      switchTab('results');
+    }
+
+    async function onChampRaceSelect() {
+      const champSel = document.getElementById('champRaceSelect');
+      const topSel = document.getElementById('importedRaceSelect');
+      if (!champSel || !topSel) return;
+      topSel.value = champSel.value;
+      await onImportedRaceSelect();
+    }
+
+    function isPlayerNameOrNum(carNum, driverName) {
+      const car = currentPlayerInfo.car_info || {};
+      const playerNum = (car.car_number || '').trim();
+      const full = (car.full_name || '').trim().toLowerCase();
+      const first = (car.first_name || '').trim().toLowerCase();
+      const last = (car.last_name || '').trim().toLowerCase();
+
+      if (playerNum && carNum && carNum.trim() === playerNum) return true;
+      if (driverName) {
+        const d = driverName.trim().toLowerCase();
+        if (full && d === full) return true;
+        if (last) {
+          const shortName = first ? `${first[0]} ${last}` : last;
+          if (d === shortName || d.endsWith(last)) return true;
+        }
+      }
+      return false;
+    }
+
+    function renderChampionship(details) {
+      const cont = document.getElementById('championshipContainer');
+
+      const st = details.season_times || {};
+      const timeCardsHtml = (st.total > 0 || st.practice > 0 || st.qualifying > 0 || st.race > 0)
+        ? `
+          <div class="season-time-cards">
+            <div class="season-time-card">
+              <div class="label">${tSession('Practice')} (${t('total', 'Total')})</div>
+              <div class="value">${formatDurationHM(st.practice || 0)}</div>
+            </div>
+            <div class="season-time-card">
+              <div class="label">${tSession('Qualifying')} (${t('total', 'Total')})</div>
+              <div class="value">${formatDurationHM(st.qualifying || 0)}</div>
+            </div>
+            <div class="season-time-card">
+              <div class="label">${tSession('Race')} (${t('total', 'Total')})</div>
+              <div class="value">${formatDurationHM(st.race || 0)}</div>
+            </div>
+            <div class="season-time-card">
+              <div class="label">${t('total_time', 'Tempo Total')}</div>
+              <div class="value">${formatDurationHM(st.total || 0)}</div>
+            </div>
+          </div>`
+        : '';
+
+      const selectedRace = document.getElementById('importedRaceSelect')?.value || '';
+
+      const raceDropdownBar = details.races.length
+        ? `
+          <div class="imported-races-bar">
+            <label for="champRaceSelect">${t('imported_races')}</label>
+            <select id="champRaceSelect" onchange="onChampRaceSelect()">
+              <option value=""${selectedRace === '' ? ' selected' : ''}>${t('none')}</option>
+              ${details.races.map(r => {
+                const label = `${r.track !== '-' ? r.track : r.filename} (${r.date})`;
+                const sel = r.filename === selectedRace ? ' selected' : '';
+                return `<option value="${r.filename.replace(/"/g, '&quot;')}"${sel}>${label}</option>`;
+              }).join('')}
+            </select>
+            <button onclick="openSelectedRaceFromChamp()">${t('view_result')}</button>
+            <button class="danger" onclick="removeSelectedRaceFromChamp()">${t('remove')}</button>
+            ${timeCardsHtml}
+          </div>`
+        : '';
+
+      if (!details.standings.length) {
+        cont.className = '';
+        cont.innerHTML = `${raceDropdownBar}<div class="empty">${t('empty_championship_races')}</div>`;
+        return;
+      }
+
+      const rows = details.standings.map((d, idx) => {
+        const fullName = resolveFullDriverName(d.car_number, d.driver);
+        const highlight = isPlayerNameOrNum(d.car_number, fullName) ? 'highlight-player' : '';
+        return `
+          <tr class="clickable-row ${highlight}"
+              data-driver="${d.driver.replace(/"/g, '&quot;')}"
+              data-car="${(d.car_number || '').replace(/"/g, '&quot;')}"
+              onclick="openDriverHistory(this)">
+            <td class="${idx === 0 ? 'pos-1' : 'text-left'}">${d.pos}</td>
+            <td><span class="car-num">${d.car_number || '-'}</span></td>
+            <td class="text-left">${fullName}</td>
+            <td class="num-col">${d.races}</td>
+            <td class="num-col"><strong>${d.points}</strong></td>
+            <td class="num-col" style="color:var(--muted);">${d.pos === 1 ? t('leader') : d.gap}</td>
+            <td class="num-col">${d.wins}</td>
+            <td class="num-col">${d.top5}</td>
+            <td class="num-col">${d.top10}</td>
+            <td class="num-col">${d.poles}</td>
+            <td class="num-col">${d.laps_led}</td>
+            <td class="num-col">${d.laps}</td>
+          </tr>`;
+      }).join('');
+
+      cont.className = '';
+      cont.innerHTML = `
+        ${raceDropdownBar}
+        <table>
+          <thead>
+            <tr>
+              <th class="text-left">${t('col_pos')}</th>
+              <th>${t('col_num')}</th>
+              <th class="text-left">${t('col_driver')}</th>
+              <th class="num-col">${t('col_races')}</th>
+              <th class="num-col">${t('col_pts')}</th>
+              <th class="num-col">${t('col_behind')}</th>
+              <th class="num-col">${t('col_wins')}</th>
+              <th class="num-col">${t('col_top5')}</th>
+              <th class="num-col">${t('col_top10')}</th>
+              <th class="num-col">${t('col_poles')}</th>
+              <th class="num-col">${t('col_led')}</th>
+              <th class="num-col">${t('col_laps')}</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>`;
+    }
+
+    async function openDriverHistory(rowEl) {
+      if (!currentSeasonName || !rowEl) return;
+
+      const rawDriver = rowEl.dataset.driver || '';
+      const carNum = rowEl.dataset.car || '';
+      const fullName = resolveFullDriverName(carNum, rawDriver);
+
+      const res = await window.pywebview.api.get_driver_history(currentSeasonName, rawDriver);
+      if (!res || res.error || res.error_code) {
+        showAlert(res ? getErrorText(res) : t('err_driver_history_load'));
+        return;
+      }
+
+      const titleEl = document.getElementById('driverHistoryTitle');
+      const subEl = document.getElementById('driverHistorySubtitle');
+      const cont = document.getElementById('driverHistoryContent');
+
+      titleEl.innerHTML = `<span class="car-num" style="margin-right:8px;">${carNum || '-'}</span>${fullName}`;
+      subEl.textContent = `${currentSeasonName} · ${res.races.length} ${t('col_races', 'CORRIDAS').toLowerCase()}`;
+
+      if (!res.races.length) {
+        cont.innerHTML = `<div class="empty">${t('no_session_records', 'Nenhum registro nesta sessão')}</div>`;
+      } else {
+        const tracks = currentSeriesData?.tracks || [];
+        const rows = res.races.map(r => {
+          const ev = tracks.find(tr => r.event_id && tr.event === r.event_id);
+          const eventName = ev ? ev.name : (r.track || r.filename);
+          const eventDate = ev ? `${ev.day}/${ev.month}` : (r.date || '-');
+          const trackName = (ev && ev.track_name)
+            ? ev.track_name
+            : (r.track && r.track !== '-' ? r.track : '');
+          const trackBadgeHtml = (trackName && trackName.toLowerCase() !== eventName.toLowerCase())
+            ? `<div class="pilot-meta"><span class="pilot-badge">${trackName}</span></div>`
+            : '';
+
+          const fNum = parseInt(r.finish, 10);
+          const sNum = parseInt(r.start, 10);
+          let finishHtml = r.finish;
+          if (fNum === 1) {
+            finishHtml = `<span class="pos-1">${r.finish}</span>`;
+          } else if (!isNaN(fNum) && !isNaN(sNum) && sNum !== fNum) {
+            const diff = sNum - fNum;
+            finishHtml = `${r.finish}<span class="${diff > 0 ? 'gain-up' : 'gain-down'}">${diff > 0 ? '▲' : '▼'}${Math.abs(diff)}</span>`;
+          }
+
+          const ledHtml = (r.led || '').includes('*')
+            ? `<span class="led-most">★ ${r.led}</span>`
+            : r.led;
+
+          const statusCls = (r.status || '').toLowerCase() === 'running' ? 'status-ok' : 'status-out';
+
+          return `
+            <tr>
+              <td class="text-left"><strong>${eventName}</strong>${trackBadgeHtml}</td>
+              <td>${eventDate}</td>
+              <td class="num-col">${r.start}</td>
+              <td class="num-col">${finishHtml}</td>
+              <td class="num-col">${r.laps}</td>
+              <td class="num-col">${ledHtml}</td>
+              <td class="num-col"><strong>${r.points}</strong></td>
+              <td class="${statusCls}">${tStatus(r.status)}</td>
+            </tr>`;
+        }).join('');
+
+        cont.innerHTML = `
+          <table>
+            <thead>
+              <tr>
+                <th class="text-left">${t('col_event', 'EVENTO')}</th>
+                <th>${t('col_date', 'DATA')}</th>
+                <th class="num-col">${tHeader('S')}</th>
+                <th class="num-col">${tHeader('F')}</th>
+                <th class="num-col">${t('col_laps', 'VOLTAS')}</th>
+                <th class="num-col">${t('col_led', 'LID')}</th>
+                <th class="num-col">${t('col_pts', 'PTS')}</th>
+                <th>${tHeader('STATUS')}</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>`;
+      }
+
+      document.getElementById('driverHistoryModal').classList.add('open');
+    }
+
+    function closeDriverHistoryModal() {
+      document.getElementById('driverHistoryModal').classList.remove('open');
+    }
+
+    async function onImportedRaceSelect() {
+      const filename = document.getElementById('importedRaceSelect').value;
+      const champSel = document.getElementById('champRaceSelect');
+      if (champSel && champSel.value !== filename) {
+        champSel.value = filename;
+      }
+      const cont = document.getElementById('resultsContainer');
+      if (!filename || !currentSeasonName) {
+        cont.className = 'empty';
+        cont.innerHTML = t('empty_results_select');
+        updateNavButtons();
+        return;
+      }
+
+      const data = await window.pywebview.api.get_imported_race(currentSeasonName, filename);
+      if (data.error || data.error_code || !data.sessions.length) {
+        cont.className = 'empty';
+        cont.innerHTML = getErrorText(data) || t('no_race_sessions');
+        updateNavButtons();
+        return;
+      }
+
+      loadedRaceData = data;
+      const raceIdx = data.sessions.findIndex(s => s.name.toLowerCase() === 'race');
+      renderRaceSession(raceIdx !== -1 ? raceIdx : 0);
+      updateNavButtons();
+    }
+
+    function formatLapTime(seconds) {
+      const s = Number(seconds);
+      if (!isFinite(s) || s <= 0) return '-';
+      const mins = Math.floor(s / 60);
+      const rem = (s % 60).toFixed(3).padStart(6, '0');
+      return mins > 0 ? `${mins}:${rem}` : rem;
+    }
+
+    async function renderRaceSession(index) {
+      currentSessionIndex = index;
+      const cont = document.getElementById('resultsContainer');
+      cont.className = '';
+      const data = loadedRaceData;
+      const session = data.sessions[index];
+
+      // Botões de sessão (Practice, Qualifying, Race, Penalties...)
+      const pills = data.sessions.map((s, i) => `
+        <button class="pill ${i === index ? 'active' : ''}" onclick="renderRaceSession(${i})">
+          ${tSession(s.name)} (${s.rows.length})
+        </button>`).join('');
+        
+      const metaTrack = data.meta.track || '-';
+      const metaDate = data.meta.date || '-';
+      const weatherText = session.weather ? ` ${session.weather}` : '';
+
+      const linkedEvent = (currentSeriesData?.tracks || []).find(
+        ev => data.event_id && ev.event === data.event_id
+      );
+      const headerLabel = linkedEvent
+        ? linkedEvent.name
+        : `${metaTrack} · ${metaDate}`;
+      let trackLogo = 'track_logo/default.png';
+      const trackDir = linkedEvent?.track_dir || metaTrack;
+      if (trackDir && trackDir !== '-') {
+        try {
+          const resolvedTrackLogo = await window.pywebview.api.get_track_logo(trackDir);
+          if (resolvedTrackLogo) trackLogo = resolvedTrackLogo;
+        } catch (error) {
+          showAlert(error.message || String(error));
+        }
+      }
+      if (loadedRaceData !== data || currentSessionIndex !== index) return;
+      const headerHtml = `<div style="display:flex; align-items:center; color:var(--accent); font-size:16px;">${trackLogo ? `<img src="${trackLogo}" alt="" style="height:60px; max-width:96px; object-fit:contain; margin-right:8px;">` : ''}${headerLabel}<span style="font-size:13px; font-variant:small-caps; color:var(--muted); margin-left:8px;">${weatherText}</span></div>`;
+
+      // Cards de estatísticas (Race Stats + Duração das Sessões da Telemetria)
+      const statCards = [];
+      if (session.name.toLowerCase() === 'race' && Object.keys(data.race_stats).length) {
+        for (const [k, v] of Object.entries(data.race_stats)) {
+          const weatherKey = k.toLowerCase();
+          if (['weather', 'clima', 'conditions', 'condition', 'temperature', 'temperatura'].includes(weatherKey)) continue;
+          statCards.push(`
+            <div class="stat-card">
+              <div class="label">${tStat(k)}</div>
+              <div class="value">${v}</div>
+            </div>`);
+        }
+      }
+
+      const tel = data.telemetry;
+      if (tel) {
+        const telSessions = tel.sessions || [];
+        if (telSessions.length) {
+          const sumByType = {};
+          let grandTotal = 0;
+          for (const ts of telSessions) {
+            const label = ts.session_type || 'Session';
+            const sec = Number(ts.real_seconds || ts.sim_seconds || 0);
+            sumByType[label] = (sumByType[label] || 0) + sec;
+            grandTotal += sec;
+          }
+          for (const [label, sec] of Object.entries(sumByType)) {
+            statCards.push(`
+              <div class="stat-card">
+                <div class="label">${tSession(label)} (${t('duration', 'Duração')})</div>
+                <div class="value">${formatDurationHM(sec)}</div>
+              </div>`);
+          }
+          if (grandTotal > 0) {
+            statCards.push(`
+              <div class="stat-card">
+                <div class="label">${t('total_time', 'Tempo Total')}</div>
+                <div class="value">${formatDurationHM(grandTotal)}</div>
+              </div>`);
+          }
+        } else if (tel.total_game_seconds > 0) {
+          statCards.push(`
+            <div class="stat-card">
+              <div class="label">${t('total_game_time', 'Tempo no Jogo')}</div>
+              <div class="value">${formatDurationHM(tel.total_game_seconds)}</div>
+            </div>`);
+        }
+      }
+
+      const statsHtml = statCards.length ? `<div class="stats-grid">${statCards.join('')}</div>` : '';
+
+      if (!session.rows.length) {
+        cont.innerHTML = `
+          <div class="session-bar">
+            <div class="session-pills">${pills}</div>
+            ${headerHtml}
+          </div>
+          ${statsHtml}
+          <div class="empty">${t('no_session_records')} (${tSession(session.name)}).</div>`;
+        return;
+      }
+
+      // Mapeia o nome da sessão do HTML para o session_type do bridge
+      const sNameLow = (session.name || '').toLowerCase();
+      const targetTelType = sNameLow.startsWith('qualif')
+        ? 'qualifying'
+        : (sNameLow === 'race' ? 'race' : 'practice');
+
+      const bestLapsByNum = {};
+      let overallBestLap = Infinity;
+      for (const ts of (data.telemetry?.sessions || [])) {
+        const tsType = (ts.session_type || '').toLowerCase();
+        const isMatch = (targetTelType === 'practice' && (tsType === 'practice' || tsType === 'testing'))
+          || tsType === targetTelType;
+        if (!isMatch || !ts.best_laps) continue;
+        for (const [num, info] of Object.entries(ts.best_laps)) {
+          const val = Number(info.best_lap || info);
+          if (val > 0 && (!bestLapsByNum[num] || val < bestLapsByNum[num])) {
+            bestLapsByNum[num] = val;
+            if (val < overallBestLap) overallBestLap = val;
+          }
+        }
+      }
+      const hasBestLaps = Object.keys(bestLapsByNum).length > 0;
+
+      // Mantém `headers` em inglês para o código achar as colunas certas
+      const headers = session.headers.map(h => h.toUpperCase());
+      const fCol = headers.indexOf('F');
+      const sCol = headers.indexOf('S');
+      const numCol = headers.indexOf('#');
+      const driverCol = headers.indexOf('DRIVER');
+      const ledCol = headers.indexOf('LED');
+      const statusCol = headers.indexOf('STATUS');
+      const intervalCol = headers.indexOf('INTERVAL');
+
+      // Cabeçalho traduzido + coluna BEST LAP (quando existir na telemetria)
+      const bestLapTh = hasBestLaps ? `<th>${tHeader('BEST LAP')}</th>` : '';
+      const thead = `<tr>${headers.map(h => {
+        const alignment = h === 'F' || h === 'DRIVER' ? ' class="text-left"' : '';
+        return `<th${alignment}>${tHeader(h)}</th>`;
+      }).join('')}${bestLapTh}</tr>`;
+
+      const tbody = session.rows.map((row, idx) => {
+        const carNum = numCol !== -1 ? row[numCol] : '';
+        const rawDrv = driverCol !== -1 ? row[driverCol] : '';
+        const fullDrv = resolveFullDriverName(carNum, rawDrv);
+        const highlight = isPlayerNameOrNum(carNum, fullDrv) ? 'highlight-player' : '';
+        
+        const tds = row.map((cell, ci) => {
+          if (ci === driverCol) return `<td class="text-left">${fullDrv}</td>`;
+          if (ci === fCol && idx === 0) return `<td class="pos-1">${cell}</td>`;
+          if (ci === fCol && sCol !== -1) {
+            const diff = parseInt(row[sCol], 10) - parseInt(cell, 10);
+            const tag = !isNaN(diff) && diff !== 0
+              ? `<span class="${diff > 0 ? 'gain-up' : 'gain-down'}">${diff > 0 ? '▲' : '▼'}${Math.abs(diff)}</span>`
+              : '';
+            return `<td class="text-left">${cell}${tag}</td>`;
+          }
+          if (ci === sCol) return `<td class="col-compact">${cell}</td>`;
+          if (ci === numCol) return `<td><span class="car-num">${cell}</span></td>`;
+          if (ci === intervalCol && idx === 0) return `<td>${cell} mph</td>`;
+          if (ci === ledCol && cell.includes('*')) return `<td class="led-most">★ ${cell}</td>`;
+          if (ci === statusCol) {
+            const cls = cell.toLowerCase() === 'running' ? 'status-ok' : 'status-out';
+            return `<td class="${cls}">${tStatus(cell)}</td>`;
+          }
+          return `<td>${cell}</td>`;
+        }).join('');
+
+        let bestLapTd = '';
+        if (hasBestLaps) {
+          const lapVal = bestLapsByNum[String(carNum).trim()];
+          const isOverall = lapVal && Math.abs(lapVal - overallBestLap) < 0.0005;
+          bestLapTd = `<td${isOverall ? ' class="led-most"' : ''}>${lapVal ? formatLapTime(lapVal) : '-'}</td>`;
+        }
+        return `<tr class="${highlight}">${tds}${bestLapTd}</tr>`;
+      }).join('');
+
+      cont.innerHTML = `
+        <div class="session-bar">
+          <div class="session-pills">${pills}</div>
+          ${headerHtml}
+        </div>
+        ${statsHtml}
+        <table><thead>${thead}</thead><tbody>${tbody}</tbody></table>`;
+    }
+
+    async function selectFolder() {
+      const data = await window.pywebview.api.select_game_folder();
+      if (!data) return;
+      if (data.error || data.error_code) {
+        showAlert(getErrorText(data));
+        return;
+      }
+      currentGameData = data;
+      setText('settingsGamePath', data.game_dir);
+      populateGameExeSelect();
+      if (currentSeasonName) {
+        await loadSeasonDetails(currentSeasonName);
+      }
+    }
+
+    function renderSeriesData(data, refreshDependentViews = true) {
+      if (!data || data.error || data.error_code) return;
+
+      currentSeriesData = data;
+      driverNameMap = data.name_map || { by_num_and_short: {}, by_short: {}, by_num: {} };
+      document.getElementById('sumSeries').textContent = data.series_name;
+      document.getElementById('sumDrivers').textContent = data.drivers.length;
+
+      // Bloco da aba "Pilotos Ativos"
+      const dCont = document.getElementById('driversContainer');
+      if (data.drivers.length === 0) {
+        dCont.className = 'empty';
+        dCont.innerHTML = t('empty_drivers_none');
+      } else {
+        dCont.className = '';
+        const playerCar = (currentPlayerInfo.selected_car_file || '').toLowerCase();
+        const rows = data.drivers.map(d => {
+          const isPlayer = playerCar && d.file.toLowerCase() === playerCar;
+          const displayName = (isPlayer && currentPlayerInfo.player_full_name)
+            ? currentPlayerInfo.player_full_name
+            : d.full_name;
+          return `
+            <tr class="${isPlayer ? 'highlight-player' : ''}">
+              <td class="text-left"><span class="car-num">${d.car_number.trim() || '-'}</span></td>
+              <td class="text-left">${displayName}</td>
+              <td class="text-left">${d.team_name || '-'}</td>
+              <td class="text-left">${d.sponsor || '-'}</td>
+              <td style="color:var(--muted);">${d.file}</td>
+            </tr>`;
+        }).join('');
+
+        dCont.innerHTML = `
+          <table>
+            <thead>
+              <tr>
+                <th class="text-left">${t('col_num')}</th>
+                <th class="text-left">${t('col_driver')}</th>
+                <th class="text-left">${t('col_team')}</th>
+                <th class="text-left">${t('col_sponsor')}</th>
+                <th>${t('col_car_file')}</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>`;
+      }
+
+      // Bloco da aba "Calendário"
+      const tCont = document.getElementById('tracksContainer');
+      if (data.tracks.length === 0) {
+        tCont.className = 'empty';
+        tCont.innerHTML = t('empty_tracks_none');
+      } else {
+        tCont.className = '';
+        const completedSet = new Set(
+          (currentSeasonDetails?.races || [])
+            .map(r => r.event_id)
+            .filter(Boolean)
+        );
+        const rows = data.tracks.map((tr, i) => {
+          const isDone = completedSet.has(tr.event);
+          const statusHtml = isDone
+            ? `<span class="badge-done">✓ ${t('status_completed', 'Corrido')}</span>`
+            : `<span class="badge-pending">${t('status_pending', 'Pendente')}</span>`;
+          const trackTitle = tr.track_name || tr.track_dir || '-';
+          const trackDirBadge = tr.track_dir
+            ? `<div class="track-meta"><span class="track-badge">${tr.track_dir}</span></div>`
+            : '';
+          const metaBadges = [];
+          if (tr.track_length) metaBadges.push(`<span class="track-badge">${tr.track_length}</span>`);
+          if (tr.max_starters) metaBadges.push(`<span class="track-badge">${tr.max_starters} ${t('track_cars', 'Carros')}</span>`);
+          if (tr.speed_limit_mph) metaBadges.push(`<span class="track-badge">${tr.speed_limit_mph} MPH</span>`);
+
+          const metaHtml = metaBadges.length
+            ? `<div class="track-meta">${metaBadges.join('')}</div>`
+            : '';
+          
+          return `
+            <tr class="${isDone ? 'highlight-player' : ''}">
+              <td class="text-left">${i + 1}</td>
+              <td>${tr.day}/${tr.month}</td>
+              <td class="text-left"><strong>${tr.name}</strong>${metaHtml}</td>
+              <td>${tr.laps}</td>
+              <td class="text-left">${trackTitle}${trackDirBadge}</td>
+              <td>${statusHtml}</td>
+            </tr>`;
+        }).join('');
+
+        tCont.innerHTML = `
+          <table>
+            <thead>
+              <tr>
+                <th class="text-left">${t('col_num')}</th>
+                <th>${t('col_date')}</th>
+                <th class="text-left">${t('col_event')}</th>
+                <th>${t('col_laps')}</th>
+                <th class="text-left">${t('col_track_dir')}</th>
+                <th>${t('col_status', 'STATUS')}</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>`;
+      }
+
+      if (refreshDependentViews) rerenderLoadedViews();
+    }

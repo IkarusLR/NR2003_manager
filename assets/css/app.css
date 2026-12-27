@@ -639,7 +639,7 @@
     }
 
     .brand-logo {
-      height: 36px; /* Ajuste entre 22px e 32px conforme achar melhor */
+      height: 45px; /* Ajuste entre 22px e 32px conforme achar melhor */
       width: auto;
       display: block;
       object-fit: contain;

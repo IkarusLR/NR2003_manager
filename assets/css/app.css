@@ -294,6 +294,28 @@
     }
     .summary-bar strong { color: var(--text); }
 
+    .footer-bar {
+      background: var(--panel-alt);
+      border-top: 1px solid var(--panel-alt);
+      padding: 4px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      font-size: 10px;
+      color: var(--muted);
+      flex-shrink: 0;
+      font-variant: small-caps;
+    }
+    .footer-bar a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+    .footer-bar a:hover {
+      color: var(--text);
+      text-decoration: underline;
+    }
+
     .tabs {
       display: flex;
       gap: 4px;

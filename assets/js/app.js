@@ -73,6 +73,13 @@
       document.getElementById('eventAssignModal').classList.add('open');
     }
 
+    function openExternalLink(event, url) {
+      event.preventDefault();
+      if (window.pywebview?.api?.open_url) {
+        window.pywebview.api.open_url(url);
+      }
+    }
+
     async function confirmAssignEvent() {
       if (!currentAssignItem || !currentSeasonName) return;
       const eventId = document.getElementById('eventAssignSelect').value;

@@ -11,6 +11,7 @@ import threading
 from datetime import datetime
 import webview
 from PIL import Image
+import webbrowser
 
 ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("nr2003.manager.app")
 
@@ -392,6 +393,10 @@ class Api:
 
     def set_window(self, window):
         self._window = window
+
+    def open_url(self, url: str):
+        if isinstance(url, str) and url.startswith(("https://", "http://")):
+            webbrowser.open(url)
 
     def get_track_logo(self, track_dir: str) -> str:
         if (

@@ -18,8 +18,8 @@ An application for organizing seasons and tracking results in **NASCAR Racing 20
 
 ### Dark theme
 
-![NR2003 Manager in dark theme](assets/screen_dark.png)
+![NR2003 Manager in dark theme](docs/screen_dark.png)
 
 ### Light theme
 
-![NR2003 Manager in light theme](assets/screen_light.png)
+![NR2003 Manager in light theme](docs/screen_light.png)

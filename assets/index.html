@@ -4,6 +4,10 @@
   <meta charset="UTF-8" />
   <title data-i18n="app_title">Season &amp; Race Results Manager</title>
   <style>
+
+    :root {
+      font-variant-numeric: lining-nums tabular-nums;
+    }
     body {
       /* graphite · dark (default) */
       --bg: #141414; --bg-2: #1b1b1b; --bg-grad: none;
@@ -66,6 +70,7 @@
 
     .title {
       font-variant: small-caps;
+      font-size: larger;
     }
 
     /* Borda idêntica à do modal sobre toda a janela principal */
@@ -161,10 +166,10 @@
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: "Segoe UI", system-ui, sans-serif;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
       background: var(--bg);
       color: var(--text);
-      font-size: 13px;
+      font-size: 13px; /* se achar pequeno, suba para 14px */
       height: 100vh;
       display: flex;
       flex-direction: column;
@@ -203,9 +208,10 @@
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 5px;
-      padding: 6px 10px;
-      font-size: 12px;
+      padding: 3px 10px;
+      font-size: 14px;
       outline: none;
+      font-family: inherit;
     }
 
     button {
@@ -231,7 +237,7 @@
       border-bottom: 1px solid var(--border);
       padding: 10px 18px;
       display: grid;
-      grid-template-columns: 1.8fr 0.75fr 0.9fr 0.75fr 1.6fr;
+      grid-template-columns: 1.2fr 0.5fr 0.5fr 0.25fr 1.8fr;
       gap: 10px;
       align-items: end;
     }
@@ -277,7 +283,11 @@
       gap: 6px;
       align-items: center;
     }
-    .inline-row select { flex: 1; min-width: 0; }
+    .inline-row select {
+      flex: 1;
+      min-width: 0;
+      font-size: 12px;
+     }
 
     .summary-bar {
       background: var(--panel-alt);
@@ -299,10 +309,10 @@
       border-bottom: 1px solid var(--border);
     }
     .tab {
-      background: transparent;
-      border: 1px solid transparent;
+      background: color-mix(in srgb, var(--border) 16%, transparent);
+      border: 1px solid color-mix(in srgb, var(--border) 36%, transparent);
       border-bottom: none;
-      color: var(--muted);
+      color: color-mix(in srgb, var(--muted) 80%, transparent);
       padding: 8px 14px;
       border-radius: 6px 6px 0 0;
     }
@@ -315,7 +325,7 @@
     main {
       flex: 1;
       overflow: auto;
-      padding: 14px 18px 20px;
+      padding: 10px 18px 20px;
     }
 
     .tab-panel { display: none; }
@@ -327,7 +337,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
 
     .imported-races-bar {
@@ -347,11 +357,6 @@
       text-transform: uppercase;
       letter-spacing: 0.4px;
     }
-    .imported-races-bar select {
-      min-width: 260px;
-      flex: 1;
-      max-width: 440px;
-    }
 
     .session-bar {
       display: flex;
@@ -359,7 +364,8 @@
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      margin-bottom: 12px;
+      margin-bottom: -6px;
+      margin-top: -12px;
     }
     .session-pills { display: flex; flex-wrap: wrap; gap: 6px; }
     .pill {
@@ -367,7 +373,7 @@
       border: 1px solid var(--border);
       color: var(--muted);
       padding: 5px 12px;
-      border-radius: 999px;
+      border-radius: 5px;
       font-size: 12px;
       cursor: pointer;
     }
@@ -383,9 +389,14 @@
       border: 1px solid var(--border);
       border-radius: 6px;
       padding: 8px 12px;
+      text-align: center;
     }
     .stat-card .label { font-size: 10px; color: var(--muted); text-transform: uppercase; }
-    .stat-card .value { font-size: 13px; font-weight: 600; margin-top: 2px; }
+    .stat-card .value { font-size: 13px;
+      font-weight: 600;
+      margin-top: 2px;
+      text-anchor: middle;
+    }
 
     table {
       width: 100%;
@@ -406,6 +417,7 @@
       text-transform: uppercase;
       letter-spacing: 0.4px;
       padding: 9px 10px;
+      border-top: 3px solid color-mix(in srgb, var(--border-strong) 20%, transparent);
       border-bottom: 1px solid var(--border);
       white-space: nowrap;
     }
@@ -551,7 +563,7 @@
       margin-top: 4px;
     }
 
-      .pilot-badge {
+    .pilot-badge {
       display: inline-block;
       padding: 1px 7px;
       border-radius: 4px;
@@ -577,6 +589,40 @@
       white-space: nowrap;
     }
 
+    .imported-races-bar select {
+      min-width: 190px;
+      flex: 0 1 400px; /* era flex: 1; max-width: 440px */
+      max-width: 400px;
+      font-size: 12px;
+    }
+
+    .season-time-cards {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-left: auto;
+    }
+
+    .season-time-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 12px;
+      text-align: center;
+      min-width: 156px;
+    }
+    .season-time-card .label {
+      font-size: 9px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+    }
+    .season-time-card .value {
+      font-size: 13px;
+      font-weight: 700;
+      margin-top: 1px;
+    }
+
     .brand-logo {
       height: 36px; /* Ajuste entre 22px e 32px conforme achar melhor */
       width: auto;
@@ -595,6 +641,7 @@
       <span class="title" data-i18n="app_title">Season &amp; Race Results Manager</span>
     </div>
     <div class="no-drag" style="display:flex; gap:10px; align-items:center;">
+      <button id="btnLaunchGame" class="primary" onclick="launchGame()" data-i18n="launch_game">▶ Jogar NR2003</button>
       <button onclick="openSettingsModal()" data-i18n="options">⚙ Opções</button>
       <div class="window-controls">
         <button class="win-btn" onclick="window.pywebview.api.minimize_window()" data-i18n-title="window_minimize" title="Minimizar">—</button>
@@ -641,6 +688,7 @@
           <option value="" data-i18n="none">-- Nenhuma --</option>
         </select>
         <button class="nav-btn" id="btnNextRace" onclick="stepSelect('importedRaceSelect', 1, onImportedRaceSelect)" data-i18n-title="nav_next">▶</button>
+        <button class="primary" onclick="importHtml()" data-i18n="import_html">Importar Nova Corrida</button>
       </div>
     </div>
   </section>
@@ -730,6 +778,13 @@
           <div class="static-value" id="settingsGamePath" style="flex:1;" data-i18n="settings_no_folder">Nenhuma pasta selecionada</div>
           <button onclick="selectFolder()" data-i18n="settings_change">Alterar...</button>
         </div>
+      </div>
+
+      <div class="field">
+        <label for="settingsGameExe" data-i18n="settings_game_exe">Executável do Jogo</label>
+        <select id="settingsGameExe" onchange="saveGameExe(this.value)">
+          <option value="">--</option>
+        </select>
       </div>
 
       <div class="field">
@@ -892,7 +947,39 @@
       openNextEventAssignModal();
     }
 
-function updateNavButtons() {
+    function formatDurationHM(totalSeconds) {
+      const sec = Math.max(0, Math.round(Number(totalSeconds) || 0));
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    async function launchGame() {
+      const btn = document.getElementById('btnLaunchGame');
+      const res = await window.pywebview.api.launch_game();
+      if (!res) return;
+      if (res.error || res.error_code) {
+        showAlert(getErrorText(res));
+        return;
+      }
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = t('game_running', '● Jogo em execução...');
+      }
+      const poll = setInterval(async () => {
+        const st = await window.pywebview.api.get_game_status();
+        if (!st || !st.running) {
+          clearInterval(poll);
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = t('launch_game', '▶ Jogar NR2003');
+          }
+        }
+      }, 3000);
+    }
+
+    function updateNavButtons() {
       const pairs = [
         { selectId: 'seasonSelect', prevId: 'btnPrevSeason', nextId: 'btnNextSeason' },
         { selectId: 'importedRaceSelect', prevId: 'btnPrevRace', nextId: 'btnNextRace' },
@@ -1110,8 +1197,38 @@ function updateNavButtons() {
       if (pathEl) {
         pathEl.textContent = currentGameData ? currentGameData.game_dir : t('settings_no_folder');
       }
+      populateGameExeSelect(); // <-- adicione esta linha
       applyTheme(currentTheme.mode, currentTheme.palette);
       document.getElementById('settingsModal').classList.add('open');
+    }
+
+    function populateGameExeSelect() {
+      const sel = document.getElementById('settingsGameExe');
+      if (!sel) return;
+      const exes = currentGameData?.executables || [];
+      if (!exes.length) {
+        sel.innerHTML = `<option value="">--</option>`;
+        sel.disabled = true;
+        return;
+      }
+      sel.disabled = false;
+      sel.innerHTML = exes
+        .map(name => `<option value="${name.replace(/"/g, '&quot;')}">${name}</option>`)
+        .join('');
+      const selected = currentGameData?.game_exe || exes[0];
+      if (selected) sel.value = selected;
+    }
+
+    async function saveGameExe(exeName) {
+      if (!exeName) return;
+      const res = await window.pywebview.api.save_game_exe(exeName);
+      if (res && (res.error || res.error_code)) {
+        showAlert(getErrorText(res));
+        return;
+      }
+      if (currentGameData) {
+        currentGameData.game_exe = res.game_exe;
+      }
     }
 
     function closeSettingsModal() {
@@ -1360,7 +1477,7 @@ function updateNavButtons() {
 
       const raceOpts = details.races.map(r => ({
         value: r.filename,
-        label: `${r.track !== '-' ? r.track : r.filename} (${r.date})`
+        label: `${r.track !== '-' ? r.track : r.filename}`
       }));
       fillSelect('importedRaceSelect', raceOpts, true, t('none'));
 
@@ -1447,6 +1564,14 @@ function updateNavButtons() {
       switchTab('results');
     }
 
+    async function onChampRaceSelect() {
+      const champSel = document.getElementById('champRaceSelect');
+      const topSel = document.getElementById('importedRaceSelect');
+      if (!champSel || !topSel) return;
+      topSel.value = champSel.value;
+      await onImportedRaceSelect();
+    }
+
     function isPlayerNameOrNum(carNum, driverName) {
       const car = currentPlayerInfo.car_info || {};
       const playerNum = (car.car_number || '').trim();
@@ -1469,33 +1594,52 @@ function updateNavButtons() {
     function renderChampionship(details) {
       const cont = document.getElementById('championshipContainer');
 
-      const headerBar = `
-        <div class="section-head">
-          <div>
-            <strong>${details.name}</strong>
-            <span style="color:var(--muted); margin-left:8px;"> </span>
-          </div>
-          <button class="primary" onclick="importHtml()">${t('import_html')}</button>
-        </div>`;
+      const st = details.season_times || {};
+      const timeCardsHtml = (st.total > 0 || st.practice > 0 || st.qualifying > 0 || st.race > 0)
+        ? `
+          <div class="season-time-cards">
+            <div class="season-time-card">
+              <div class="label">${tSession('Practice')} (${t('total', 'Total')})</div>
+              <div class="value">${formatDurationHM(st.practice || 0)}</div>
+            </div>
+            <div class="season-time-card">
+              <div class="label">${tSession('Qualifying')} (${t('total', 'Total')})</div>
+              <div class="value">${formatDurationHM(st.qualifying || 0)}</div>
+            </div>
+            <div class="season-time-card">
+              <div class="label">${tSession('Race')} (${t('total', 'Total')})</div>
+              <div class="value">${formatDurationHM(st.race || 0)}</div>
+            </div>
+            <div class="season-time-card">
+              <div class="label">${t('total_time', 'Tempo Total')}</div>
+              <div class="value">${formatDurationHM(st.total || 0)}</div>
+            </div>
+          </div>`
+        : '';
+
+      const selectedRace = document.getElementById('importedRaceSelect')?.value || '';
 
       const raceDropdownBar = details.races.length
         ? `
           <div class="imported-races-bar">
             <label for="champRaceSelect">${t('imported_races')}</label>
-            <select id="champRaceSelect">
+            <select id="champRaceSelect" onchange="onChampRaceSelect()">
+              <option value=""${selectedRace === '' ? ' selected' : ''}>${t('none')}</option>
               ${details.races.map(r => {
                 const label = `${r.track !== '-' ? r.track : r.filename} (${r.date})`;
-                return `<option value="${r.filename.replace(/"/g, '&quot;')}">${label}</option>`;
+                const sel = r.filename === selectedRace ? ' selected' : '';
+                return `<option value="${r.filename.replace(/"/g, '&quot;')}"${sel}>${label}</option>`;
               }).join('')}
             </select>
             <button onclick="openSelectedRaceFromChamp()">${t('view_result')}</button>
             <button class="danger" onclick="removeSelectedRaceFromChamp()">${t('remove')}</button>
+            ${timeCardsHtml}
           </div>`
         : '';
 
       if (!details.standings.length) {
         cont.className = '';
-        cont.innerHTML = `${headerBar}${raceDropdownBar}<div class="empty">${t('empty_championship_races')}</div>`;
+        cont.innerHTML = `${raceDropdownBar}<div class="empty">${t('empty_championship_races')}</div>`;
         return;
       }
 
@@ -1509,7 +1653,7 @@ function updateNavButtons() {
               onclick="openDriverHistory(this)">
             <td class="${idx === 0 ? 'pos-1' : 'text-left'}">${d.pos}</td>
             <td><span class="car-num">${d.car_number || '-'}</span></td>
-            <td class="text-left"><strong>${fullName}</strong></td>
+            <td class="text-left">${fullName}</td>
             <td class="num-col">${d.races}</td>
             <td class="num-col"><strong>${d.points}</strong></td>
             <td class="num-col" style="color:var(--muted);">${d.pos === 1 ? t('leader') : d.gap}</td>
@@ -1524,7 +1668,6 @@ function updateNavButtons() {
 
       cont.className = '';
       cont.innerHTML = `
-        ${headerBar}
         ${raceDropdownBar}
         <table>
           <thead>
@@ -1638,6 +1781,10 @@ function updateNavButtons() {
 
     async function onImportedRaceSelect() {
       const filename = document.getElementById('importedRaceSelect').value;
+      const champSel = document.getElementById('champRaceSelect');
+      if (champSel && champSel.value !== filename) {
+        champSel.value = filename;
+      }
       const cont = document.getElementById('resultsContainer');
       if (!filename || !currentSeasonName) {
         cont.className = 'empty';
@@ -1660,7 +1807,15 @@ function updateNavButtons() {
       updateNavButtons();
     }
 
-    function renderRaceSession(index) {
+    function formatLapTime(seconds) {
+      const s = Number(seconds);
+      if (!isFinite(s) || s <= 0) return '-';
+      const mins = Math.floor(s / 60);
+      const rem = (s % 60).toFixed(3).padStart(6, '0');
+      return mins > 0 ? `${mins}:${rem}` : rem;
+    }
+
+    async function renderRaceSession(index) {
       currentSessionIndex = index;
       const cont = document.getElementById('resultsContainer');
       cont.className = '';
@@ -1672,10 +1827,10 @@ function updateNavButtons() {
         <button class="pill ${i === index ? 'active' : ''}" onclick="renderRaceSession(${i})">
           ${tSession(s.name)} (${s.rows.length})
         </button>`).join('');
-
+        
       const metaTrack = data.meta.track || '-';
       const metaDate = data.meta.date || '-';
-      const weatherText = session.weather ? ` · ${session.weather}` : '';
+      const weatherText = session.weather ? ` ${session.weather}` : '';
 
       const linkedEvent = (currentSeriesData?.tracks || []).find(
         ev => data.event_id && ev.event === data.event_id
@@ -1683,28 +1838,102 @@ function updateNavButtons() {
       const headerLabel = linkedEvent
         ? linkedEvent.name
         : `${metaTrack} · ${metaDate}`;
-
-      // Cards de estatísticas (Caution Flags, Lead Changes, Weather...)
-      let statsHtml = '';
-      if (session.name.toLowerCase() === 'race' && Object.keys(data.race_stats).length) {
-        const cards = Object.entries(data.race_stats).map(([k, v]) => `
-          <div class="stat-card">
-            <div class="label">${tStat(k)}</div>
-            <div class="value">${v}</div>
-          </div>`).join('');
-        statsHtml = `<div class="stats-grid">${cards}</div>`;
+      let trackLogo = '';
+      const trackDir = linkedEvent?.track_dir || metaTrack;
+      if (trackDir && trackDir !== '-') {
+        try {
+          trackLogo = await window.pywebview.api.get_track_logo(trackDir);
+        } catch (error) {
+          showAlert(error.message || String(error));
+        }
       }
+      if (loadedRaceData !== data || currentSessionIndex !== index) return;
+      const headerHtml = `<div style="display:flex; align-items:center; color:var(--accent); font-size:16px;">${trackLogo ? `<img src="${trackLogo}" alt="" style="height:60px; max-width:96px; object-fit:contain; margin-right:8px;">` : ''}${headerLabel}<span style="font-size:13px; font-variant:small-caps; color:var(--muted); margin-left:8px;">${weatherText}</span></div>`;
+
+      // Cards de estatísticas (Race Stats + Duração das Sessões da Telemetria)
+      const statCards = [];
+      if (session.name.toLowerCase() === 'race' && Object.keys(data.race_stats).length) {
+        for (const [k, v] of Object.entries(data.race_stats)) {
+          const weatherKey = k.toLowerCase();
+          if (['weather', 'clima', 'conditions', 'condition', 'temperature', 'temperatura'].includes(weatherKey)) continue;
+          statCards.push(`
+            <div class="stat-card">
+              <div class="label">${tStat(k)}</div>
+              <div class="value">${v}</div>
+            </div>`);
+        }
+      }
+
+      const tel = data.telemetry;
+      if (tel) {
+        const telSessions = tel.sessions || [];
+        if (telSessions.length) {
+          const sumByType = {};
+          let grandTotal = 0;
+          for (const ts of telSessions) {
+            const label = ts.session_type || 'Session';
+            const sec = Number(ts.real_seconds || ts.sim_seconds || 0);
+            sumByType[label] = (sumByType[label] || 0) + sec;
+            grandTotal += sec;
+          }
+          for (const [label, sec] of Object.entries(sumByType)) {
+            statCards.push(`
+              <div class="stat-card">
+                <div class="label">${tSession(label)} (${t('duration', 'Duração')})</div>
+                <div class="value">${formatDurationHM(sec)}</div>
+              </div>`);
+          }
+          if (grandTotal > 0) {
+            statCards.push(`
+              <div class="stat-card">
+                <div class="label">${t('total_time', 'Tempo Total')}</div>
+                <div class="value">${formatDurationHM(grandTotal)}</div>
+              </div>`);
+          }
+        } else if (tel.total_game_seconds > 0) {
+          statCards.push(`
+            <div class="stat-card">
+              <div class="label">${t('total_game_time', 'Tempo no Jogo')}</div>
+              <div class="value">${formatDurationHM(tel.total_game_seconds)}</div>
+            </div>`);
+        }
+      }
+
+      const statsHtml = statCards.length ? `<div class="stats-grid">${statCards.join('')}</div>` : '';
 
       if (!session.rows.length) {
         cont.innerHTML = `
           <div class="session-bar">
             <div class="session-pills">${pills}</div>
-            <div style="color:var(--accent); font-size:16px;">${headerLabel}<span style="font-size:13px;  font-variant: small-caps; color:var(--muted);">${weatherText}</span></div>
+            ${headerHtml}
           </div>
           ${statsHtml}
           <div class="empty">${t('no_session_records')} (${tSession(session.name)}).</div>`;
         return;
       }
+
+      // Mapeia o nome da sessão do HTML para o session_type do bridge
+      const sNameLow = (session.name || '').toLowerCase();
+      const targetTelType = sNameLow.startsWith('qualif')
+        ? 'qualifying'
+        : (sNameLow === 'race' ? 'race' : 'practice');
+
+      const bestLapsByNum = {};
+      let overallBestLap = Infinity;
+      for (const ts of (data.telemetry?.sessions || [])) {
+        const tsType = (ts.session_type || '').toLowerCase();
+        const isMatch = (targetTelType === 'practice' && (tsType === 'practice' || tsType === 'testing'))
+          || tsType === targetTelType;
+        if (!isMatch || !ts.best_laps) continue;
+        for (const [num, info] of Object.entries(ts.best_laps)) {
+          const val = Number(info.best_lap || info);
+          if (val > 0 && (!bestLapsByNum[num] || val < bestLapsByNum[num])) {
+            bestLapsByNum[num] = val;
+            if (val < overallBestLap) overallBestLap = val;
+          }
+        }
+      }
+      const hasBestLaps = Object.keys(bestLapsByNum).length > 0;
 
       // Mantém `headers` em inglês para o código achar as colunas certas
       const headers = session.headers.map(h => h.toUpperCase());
@@ -1716,17 +1945,19 @@ function updateNavButtons() {
       const statusCol = headers.indexOf('STATUS');
       const intervalCol = headers.indexOf('INTERVAL');
 
-      // Mas exibe o cabeçalho traduzido
+      // Cabeçalho traduzido + coluna BEST LAP (quando existir na telemetria)
+      const bestLapTh = hasBestLaps ? `<th>${tHeader('BEST LAP')}</th>` : '';
       const thead = `<tr>${headers.map(h => {
         const alignment = h === 'F' || h === 'DRIVER' ? ' class="text-left"' : '';
         return `<th${alignment}>${tHeader(h)}</th>`;
-      }).join('')}</tr>`;
+      }).join('')}${bestLapTh}</tr>`;
+
       const tbody = session.rows.map((row, idx) => {
         const carNum = numCol !== -1 ? row[numCol] : '';
         const rawDrv = driverCol !== -1 ? row[driverCol] : '';
         const fullDrv = resolveFullDriverName(carNum, rawDrv);
         const highlight = isPlayerNameOrNum(carNum, fullDrv) ? 'highlight-player' : '';
-
+        
         const tds = row.map((cell, ci) => {
           if (ci === driverCol) return `<td class="text-left">${fullDrv}</td>`;
           if (ci === fCol && idx === 0) return `<td class="pos-1">${cell}</td>`;
@@ -1747,13 +1978,20 @@ function updateNavButtons() {
           }
           return `<td>${cell}</td>`;
         }).join('');
-        return `<tr class="${highlight}">${tds}</tr>`;
+
+        let bestLapTd = '';
+        if (hasBestLaps) {
+          const lapVal = bestLapsByNum[String(carNum).trim()];
+          const isOverall = lapVal && Math.abs(lapVal - overallBestLap) < 0.0005;
+          bestLapTd = `<td${isOverall ? ' class="led-most"' : ''}>${lapVal ? formatLapTime(lapVal) : '-'}</td>`;
+        }
+        return `<tr class="${highlight}">${tds}${bestLapTd}</tr>`;
       }).join('');
 
       cont.innerHTML = `
         <div class="session-bar">
           <div class="session-pills">${pills}</div>
-          <div style="color:var(--accent); font-size:16px;">${headerLabel}<span style="font-size:13px;  font-variant: small-caps; color:var(--muted);">${weatherText}</span></div>
+          ${headerHtml}
         </div>
         ${statsHtml}
         <table><thead>${thead}</thead><tbody>${tbody}</tbody></table>`;
@@ -1768,6 +2006,7 @@ function updateNavButtons() {
       }
       currentGameData = data;
       setText('settingsGamePath', data.game_dir);
+      populateGameExeSelect();
       if (currentSeasonName) {
         await loadSeasonDetails(currentSeasonName);
       }
@@ -1848,7 +2087,7 @@ function updateNavButtons() {
           const metaHtml = metaBadges.length
             ? `<div class="track-meta">${metaBadges.join('')}</div>`
             : '';
-
+          
           return `
             <tr class="${isDone ? 'highlight-player' : ''}">
               <td class="text-left">${i + 1}</td>

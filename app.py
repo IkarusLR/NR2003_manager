@@ -1,10 +1,17 @@
+import base64
+import ctypes
+import io
 import json
 import re
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
+import subprocess
+import threading
+from datetime import datetime
 import webview
-import ctypes
+from PIL import Image
+
 ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("nr2003.manager.app")
 
 BASE_DIR = (
@@ -18,6 +25,8 @@ SEASONS_FILE = DATA_DIR / "seasons.json"
 SETTINGS_FILE = DATA_DIR / "settings.json"
 TRANSLATE_FILE = ASSETS_DIR / "translate.json"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+TELEMETRY_LOG_FILE = DATA_DIR / "telemetry_log.json"
+TELEMETRY_BRIDGE_EXE = BASE_DIR / "papytelem_bridge.exe"
 
 
 def strip_ini_comments(value: str) -> str:
@@ -346,6 +355,10 @@ class Api:
         self._settings: dict = self._load_settings_disk()
         self._game_dir: Path | None = None
         self._seasons: dict[str, dict] = self._load_seasons_disk()
+        self._game_proc = None
+        self._bridge_proc = None
+        self._monitor_thread = None
+        self._game_running = False
 
         saved_dir = self._settings.get("game_dir", "")
         if saved_dir:
@@ -374,6 +387,31 @@ class Api:
 
     def set_window(self, window):
         self._window = window
+
+    def get_track_logo(self, track_dir: str) -> str:
+        if (
+            not isinstance(track_dir, str)
+            or not track_dir
+            or Path(track_dir).name != track_dir
+            or track_dir in {".", ".."}
+        ):
+            raise ValueError("Nome da pasta da pista inválido.")
+
+        logo_dir = ASSETS_DIR / "track_logo"
+        logo_path = next(
+            (
+                logo_dir / f"{track_dir}{extension}"
+                for extension in (".tga", ".png", ".jpg", ".jpeg", ".webp")
+                if (logo_dir / f"{track_dir}{extension}").is_file()
+            ),
+            logo_dir / "default.tga",
+        )
+
+        with Image.open(logo_path) as logo:
+            png_data = io.BytesIO()
+            logo.convert("RGBA").save(png_data, format="PNG")
+        encoded_logo = base64.b64encode(png_data.getvalue()).decode("ascii")
+        return f"data:image/png;base64,{encoded_logo}"
 
     def _load_settings_disk(self) -> dict:
         if SETTINGS_FILE.exists():
@@ -509,6 +547,271 @@ class Api:
             "translations": self._load_translations(),
         }
 
+    def _load_telemetry_log(self) -> list[dict]:
+        if TELEMETRY_LOG_FILE.exists():
+            try:
+                data = json.loads(TELEMETRY_LOG_FILE.read_text(encoding="utf-8"))
+                return data if isinstance(data, list) else []
+            except Exception:
+                return []
+        return []
+
+    def _save_telemetry_log(self, entries: list[dict]):
+        TELEMETRY_LOG_FILE.write_text(
+            json.dumps(entries, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+    def _append_telemetry_run(self, run_data: dict):
+        entries = self._load_telemetry_log()
+        entries.append(run_data)
+        self._save_telemetry_log(entries)
+
+    def get_game_status(self):
+        return {"running": self._game_running}
+
+    def launch_game(self):
+        """Inicia o bridge de telemetria (se existir) antes do NR2003.exe e grava os tempos."""
+        if not self._game_dir or not _has_nr2003_exe(self._game_dir):
+            return {
+                "error_code": "err_no_game_dir",
+                "error": "Selecione a pasta do jogo antes de abrir o NR2003.",
+            }
+
+        if self._game_running:
+            return {"running": True, "already_running": True}
+
+        chosen_exe = self._get_effective_game_exe(self._game_dir)
+        exe_path = self._game_dir / chosen_exe if chosen_exe else None
+        if not exe_path or not exe_path.is_file():
+            return {
+                "error_code": "err_missing_nr2003_exe",
+                "error": "Executável do jogo não encontrado na pasta selecionada.",
+            }
+
+        # 1) Se o bridge 32-bit existir, inicia ANTES do NR2003.exe (requisito do papytelemapp.h)
+        bridge_proc = None
+        if TELEMETRY_BRIDGE_EXE.exists():
+            try:
+                bridge_proc = subprocess.Popen(
+                    [str(TELEMETRY_BRIDGE_EXE)],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                )
+                # Dá tempo para AppBegin("NR2003") criar a memória compartilhada
+                if bridge_proc.stdout:
+                    bridge_proc.stdout.readline()
+            except Exception:
+                bridge_proc = None
+
+        # 2) Abre o jogo
+        try:
+            game_proc = subprocess.Popen(
+                [str(exe_path)],
+                cwd=str(self._game_dir),
+            )
+        except Exception as e:
+            if bridge_proc:
+                bridge_proc.terminate()
+            return {"error": f"Erro ao abrir o NR2003.exe: {e}"}
+
+        self._game_proc = game_proc
+        self._bridge_proc = bridge_proc
+        self._game_running = True
+
+        started_at = datetime.now().isoformat(timespec="seconds")
+        self._monitor_thread = threading.Thread(
+            target=self._monitor_game_session,
+            args=(game_proc, bridge_proc, started_at),
+            daemon=True,
+        )
+        self._monitor_thread.start()
+        return {"running": True, "has_bridge": bridge_proc is not None}
+
+    def _monitor_game_session(self, game_proc, bridge_proc, started_at: str):
+        """Lê sessões emitidas em JSON pelo bridge e salva tudo em data/telemetry_log.json."""
+        sessions_by_key: dict[str, dict] = {}
+        start_dt = datetime.fromisoformat(started_at)
+
+        def _reader_loop():
+            if not bridge_proc or not bridge_proc.stdout:
+                return
+            for line in bridge_proc.stdout:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    ev = json.loads(line)
+                except Exception:
+                    continue
+
+                ev_type = ev.get("type")
+                if ev_type not in ("session", "best_lap"):
+                    continue
+
+                s_key = f"{ev.get('track', '')}|{ev.get('session_num', 0)}|{ev.get('session_cookie', 0)}"
+                session_entry = sessions_by_key.setdefault(
+                    s_key,
+                    {
+                        "track": ev.get("track", ""),
+                        "session_type": ev.get("session_type", "Unknown"),
+                        "session_num": ev.get("session_num", 0),
+                        "real_seconds": 0.0,
+                        "sim_seconds": 0.0,
+                        "best_laps": {},
+                    },
+                )
+
+                if ev_type == "session":
+                    session_entry["track"] = ev.get("track", "")
+                    session_entry["session_type"] = ev.get("session_type", "Unknown")
+                    session_entry["session_num"] = ev.get("session_num", 0)
+                    session_entry["real_seconds"] = round(float(ev.get("real_seconds", 0)), 1)
+                    session_entry["sim_seconds"] = round(float(ev.get("sim_seconds", 0)), 1)
+                elif ev_type == "best_lap":
+                    car_num = str(ev.get("car_num", "")).strip()
+                    lap_time = round(float(ev.get("best_lap", 0)), 3)
+                    if car_num and lap_time > 0:
+                        prev = session_entry["best_laps"].get(car_num)
+                        if prev is None or lap_time < prev["best_lap"]:
+                            session_entry["best_laps"][car_num] = {
+                                "driver": ev.get("driver", ""),
+                                "best_lap": lap_time,
+                            }
+
+        reader = None
+        if bridge_proc:
+            reader = threading.Thread(target=_reader_loop, daemon=True)
+            reader.start()
+
+        try:
+            game_proc.wait()
+        finally:
+            ended_at = datetime.now().isoformat(timespec="seconds")
+            total_sec = round((datetime.now() - start_dt).total_seconds(), 1)
+
+            if bridge_proc:
+                try:
+                    bridge_proc.terminate()
+                    bridge_proc.wait(timeout=3)
+                except Exception:
+                    pass
+            if reader:
+                reader.join(timeout=2)
+
+            run_record = {
+                "id": f"run_{int(start_dt.timestamp())}",
+                "started_at": started_at,
+                "ended_at": ended_at,
+                "total_game_seconds": total_sec,
+                "sessions": list(sessions_by_key.values()),
+                "used_in": "",
+            }
+            self._append_telemetry_run(run_record)
+
+            self._game_proc = None
+            self._bridge_proc = None
+            self._game_running = False
+
+    def _match_telemetry_for_race(
+        self, track_name: str, filename: str, html_path: Path | None = None
+    ) -> dict | None:
+        """Encontra a telemetria usando a data de modificação do HTML (st_mtime) como critério principal."""
+        entries = self._load_telemetry_log()
+        if not entries:
+            return None
+
+        target_low = (track_name or "").strip().lower()
+        html_dt = None
+        if html_path and html_path.exists():
+            try:
+                html_dt = datetime.fromtimestamp(html_path.stat().st_mtime)
+            except Exception:
+                html_dt = None
+
+        def _parse_iso(ts: str) -> datetime | None:
+            try:
+                return datetime.fromisoformat(ts)
+            except Exception:
+                return None
+
+        def _matches_track(entry: dict) -> bool:
+            if not target_low:
+                return False
+            tracks_in_run = [s.get("track", "").strip().lower() for s in entry.get("sessions", [])]
+            return any(t and (t in target_low or target_low in t) for t in tracks_in_run)
+
+        available = [(i, e) for i, e in enumerate(entries) if not e.get("used_in")]
+        if not available:
+            return None
+
+        chosen_idx = -1
+
+        if html_dt is not None:
+            tolerance_sec = 300  # 5 min de margem antes/depois da sessão
+
+            # 1) HTML salvo DENTRO da janela em que o jogo estava aberto (prioriza mesma pista)
+            in_window_track = []
+            in_window_any = []
+            for i, e in available:
+                s_dt = _parse_iso(e.get("started_at", ""))
+                e_dt = _parse_iso(e.get("ended_at", "")) or s_dt
+                if not s_dt or not e_dt:
+                    continue
+                if (s_dt.timestamp() - tolerance_sec) <= html_dt.timestamp() <= (e_dt.timestamp() + tolerance_sec):
+                    dist = min(
+                        abs((html_dt - s_dt).total_seconds()),
+                        abs((html_dt - e_dt).total_seconds()),
+                    )
+                    if _matches_track(e):
+                        in_window_track.append((dist, i))
+                    else:
+                        in_window_any.append((dist, i))
+
+            if in_window_track:
+                chosen_idx = min(in_window_track, key=lambda x: x[0])[1]
+            elif in_window_any:
+                chosen_idx = min(in_window_any, key=lambda x: x[0])[1]
+
+            # 2) Se não caiu na janela exata, procura a mesma pista mais próxima (até 24h de diferença)
+            if chosen_idx == -1 and target_low:
+                max_diff_sec = 24 * 3600
+                candidates = []
+                for i, e in available:
+                    if not _matches_track(e):
+                        continue
+                    e_dt = _parse_iso(e.get("ended_at", "")) or _parse_iso(e.get("started_at", ""))
+                    if not e_dt:
+                        continue
+                    diff = abs((html_dt - e_dt).total_seconds())
+                    if diff <= max_diff_sec:
+                        candidates.append((diff, i))
+                if candidates:
+                    chosen_idx = min(candidates, key=lambda x: x[0])[1]
+
+        # 3) Fallback: execução não usada mais recente da mesma pista (ou qualquer uma)
+        if chosen_idx == -1:
+            for i, e in reversed(available):
+                if _matches_track(e):
+                    chosen_idx = i
+                    break
+
+        if chosen_idx == -1:
+            chosen_idx = available[-1][0]
+
+        entries[chosen_idx]["used_in"] = filename
+        self._save_telemetry_log(entries)
+        return {
+            "run_id": entries[chosen_idx].get("id", ""),
+            "started_at": entries[chosen_idx].get("started_at", ""),
+            "total_game_seconds": entries[chosen_idx].get("total_game_seconds", 0),
+            "sessions": entries[chosen_idx].get("sessions", []),
+        }
+
     def save_language(self, lang: str):
         self._settings["language"] = lang or "pt-BR"
         self._save_settings_disk()
@@ -525,6 +828,40 @@ class Api:
             "mode": self._settings["theme_mode"],
             "palette": self._settings["theme_palette"],
         }
+
+    def _list_game_exes(self, folder: Path) -> list[str]:
+        if not folder or not folder.exists():
+            return []
+        exes = [
+            p.name for p in folder.iterdir()
+            if p.is_file() and p.suffix.lower() == ".exe"
+        ]
+        # Coloca executáveis que começam com "nr2003" no topo
+        exes.sort(key=lambda name: (0 if name.lower().startswith("nr2003") else 1, name.lower()))
+        return exes
+
+    def _get_effective_game_exe(self, folder: Path) -> str:
+        exes = self._list_game_exes(folder)
+        saved = (self._settings.get("game_exe") or "").strip()
+        if saved:
+            match = next((e for e in exes if e.lower() == saved.lower()), None)
+            if match:
+                return match
+        default_exe = next((e for e in exes if e.lower() == "nr2003.exe"), None)
+        return default_exe or (exes[0] if exes else "")
+
+    def save_game_exe(self, exe_name: str):
+        if not self._game_dir:
+            return {"error_code": "err_no_game_dir", "error": "Pasta do jogo não definida."}
+        clean = (exe_name or "").strip()
+        if not clean or Path(clean).name != clean:
+            return {"error": "Nome de executável inválido."}
+        exe_path = self._game_dir / clean
+        if not exe_path.is_file():
+            return {"error": f"Executável '{clean}' não encontrado na pasta do jogo."}
+        self._settings["game_exe"] = clean
+        self._save_settings_disk()
+        return {"game_exe": clean}
 
     def get_seasons_state(self):
         """Retorna apenas os nomes das temporadas salvas."""
@@ -611,6 +948,26 @@ class Api:
         player_folder = s.get("player_folder", "")
         series_folder = s.get("series_folder", "")
 
+        season_times = {
+            "practice": 0.0,
+            "qualifying": 0.0,
+            "race": 0.0,
+            "total": 0.0,
+        }
+        for r in races:
+            tel = r.get("telemetry") or {}
+            tel_sessions = tel.get("sessions") or []
+            for ts in tel_sessions:
+                sec = float(ts.get("real_seconds") or ts.get("sim_seconds") or 0)
+                s_type = (ts.get("session_type") or "").strip().lower()
+                if s_type in ("practice", "testing"):
+                    season_times["practice"] += sec
+                elif s_type.startswith("qualif"):
+                    season_times["qualifying"] += sec
+                elif s_type == "race":
+                    season_times["race"] += sec
+                season_times["total"] += sec
+
         return {
             "name": name,
             "player_folder": player_folder,
@@ -628,6 +985,7 @@ class Api:
                 for r in races
             ],
             "standings": compute_standings(races),
+            "season_times": season_times,
         }
 
     def import_race_html(self, season_name: str):
@@ -669,6 +1027,13 @@ class Api:
                 continue
             parsed = parse_race_html_file(p)
             parsed["event_id"] = ""
+            telemetry_data = self._match_telemetry_for_race(
+                parsed.get("meta", {}).get("track", ""),
+                p.name,
+                p,
+            )
+            if telemetry_data:
+                parsed["telemetry"] = telemetry_data
             races.append(parsed)
             existing_names.add(p.name.lower())
             imported.append(p.name)
@@ -830,6 +1195,8 @@ class Api:
             "game_dir": str(folder),
             "players": players,
             "series": series,
+            "executables": self._list_game_exes(folder),
+            "game_exe": self._get_effective_game_exe(folder),
         }
 
     def get_player_series_info(self, player_folder: str, series_folder: str):
@@ -957,6 +1324,11 @@ class Api:
 
 
 if __name__ == "__main__":
+    # Impede mais de uma instância do programa ao mesmo tempo
+    _mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "NR2003_Manager_SingleInstance")
+    if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+        sys.exit(0)
+
     api = Api()
     html_file = ASSETS_DIR / "index.html"
     icon_file = ASSETS_DIR / "nr2k3n.ico"

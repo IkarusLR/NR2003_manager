@@ -35,5 +35,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['assets\\nr2k3.ico'],
+    icon=['assets\\nr2k3n.ico'],
 )

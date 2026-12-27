@@ -30,15 +30,19 @@ jobs:
       - name: Compilar com PyInstaller
         run: python -m PyInstaller --noconfirm --clean NR2k3SeasonManager.spec
 
-      - name: Anexar exe na Release (quando for tag v*)
+      - name: Compactar em ZIP
+        shell: pwsh
+        run: Compress-Archive -Path dist\NR2k3SeasonManager -DestinationPath dist\NR2k3SeasonManager.zip -Force
+
+      - name: Anexar ZIP na Release (quando for tag v*)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/NR2k3SeasonManager.exe
+          files: dist/NR2k3SeasonManager.zip
 
       - name: Disponibilizar artefato para teste
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: NR2k3SeasonManager-Windows
-          path: dist/NR2k3SeasonManager.exe
+          path: dist/NR2k3SeasonManager.zip

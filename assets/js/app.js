@@ -73,6 +73,13 @@
       document.getElementById('eventAssignModal').classList.add('open');
     }
 
+    function openExternalLink(event, url) {
+      event.preventDefault();
+      if (window.pywebview?.api?.open_url) {
+        window.pywebview.api.open_url(url);
+      }
+    }
+
     async function confirmAssignEvent() {
       if (!currentAssignItem || !currentSeasonName) return;
       const eventId = document.getElementById('eventAssignSelect').value;
@@ -104,6 +111,34 @@
       return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
     }
 
+    async function checkPendingTelemetryAndImport() {
+      if (!currentSeasonName) return;
+
+      const res = await window.pywebview.api.get_pending_telemetry_runs();
+      const runs = res?.runs || [];
+      if (!runs.length) return;
+
+      // Pega a corrida mais recente que ainda não foi importada
+      const latest = runs[runs.length - 1];
+      const imported = await window.pywebview.api.import_race_from_telemetry(
+        currentSeasonName,
+        latest.id
+      );
+      if (!imported) return;
+      if (imported.error || imported.error_code) {
+        showAlert(getErrorText(imported));
+        return;
+      }
+
+      await refreshSeasons(currentSeasonName);
+      if (imported.imported && imported.imported.length) {
+        document.getElementById('importedRaceSelect').value = imported.imported[0];
+        await onImportedRaceSelect();
+      }
+      switchTab('championship');
+      queueEventAssignment(imported.imported_items);
+    }
+
     async function launchGame() {
       const btn = document.getElementById('btnLaunchGame');
       const res = await window.pywebview.api.launch_game();
@@ -124,6 +159,8 @@
             btn.disabled = false;
             btn.textContent = t('launch_game', '▶ Jogar NR2003');
           }
+          // Importa automaticamente a corrida recém-gravada e abre o modal de evento
+          await checkPendingTelemetryAndImport();
         }
       }, 3000);
     }
@@ -522,7 +559,7 @@
 
     async function openSeasonModal() {
       if (!currentGameData) {
-        alert(t('missing_game_folder_before_season'));
+        showAlert(t('missing_game_folder_before_season'));
         return;
       }
 
@@ -664,7 +701,7 @@
 
     async function importHtml() {
       if (!currentSeasonName) {
-        alert(t('season_required_before_import'));
+        showAlert(t('season_required_before_import'));
         openSeasonModal();
         return;
       }
@@ -676,7 +713,7 @@
       }
 
       if (res.skipped && res.skipped.length) {
-        alert(tf('imported_duplicates', { files: res.skipped.join(', ') }));
+        showAlert(tf('imported_duplicates', { files: res.skipped.join(', ') }));
       }
 
       await refreshSeasons(currentSeasonName);
@@ -795,12 +832,17 @@
       const rows = details.standings.map((d, idx) => {
         const fullName = resolveFullDriverName(d.car_number, d.driver);
         const highlight = isPlayerNameOrNum(d.car_number, fullName) ? 'highlight-player' : '';
+        const rankClass = {
+          1: 'pos-rank-1',
+          2: 'pos-rank-2',
+          3: 'pos-rank-3',
+        }[Number(d.pos)] || '';
         return `
           <tr class="clickable-row ${highlight}"
               data-driver="${d.driver.replace(/"/g, '&quot;')}"
               data-car="${(d.car_number || '').replace(/"/g, '&quot;')}"
               onclick="openDriverHistory(this)">
-            <td class="${idx === 0 ? 'pos-1' : 'text-left'}">${d.pos}</td>
+            <td class="${idx === 0 ? 'pos-1' : 'text-left'} ${rankClass}">${d.pos}</td>
             <td><span class="car-num">${d.car_number || '-'}</span></td>
             <td class="text-left">${fullName}</td>
             <td class="num-col">${d.races}</td>
@@ -998,7 +1040,7 @@
         }
       }
       if (loadedRaceData !== data || currentSessionIndex !== index) return;
-      const headerHtml = `<div style="display:flex; align-items:center; color:var(--accent); font-size:16px;">${trackLogo ? `<img src="${trackLogo}" alt="" style="height:60px; max-width:96px; object-fit:contain; margin-right:8px;">` : ''}${headerLabel}<span style="font-size:13px; font-variant:small-caps; color:var(--muted); margin-left:8px;">${weatherText}</span></div>`;
+      const headerHtml = `<div style="display:flex; align-items:center; color:var(--accent); font-size:16px;">${trackLogo ? `<img src="${trackLogo}" alt="" style="height:60px; max-width:96px; object-fit:cover; margin-right:8px;">` : ''}${headerLabel}<span style="font-size:13px; font-variant:small-caps; color:var(--muted); margin-left:8px;">${weatherText}</span></div>`;
 
       // Cards de estatísticas (Race Stats + Duração das Sessões da Telemetria)
       const statCards = [];
@@ -1107,17 +1149,30 @@
         const rawDrv = driverCol !== -1 ? row[driverCol] : '';
         const fullDrv = resolveFullDriverName(carNum, rawDrv);
         const highlight = isPlayerNameOrNum(carNum, fullDrv) ? 'highlight-player' : '';
+        const lapVal = bestLapsByNum[String(carNum).trim()];
+        const isOverallBestLap = lapVal && Math.abs(lapVal - overallBestLap) < 0.0005;
+        const finishPosition = fCol !== -1 ? Number.parseInt(row[fCol], 10) : 0;
+        const positionClass = finishPosition === 1
+          ? 'pos-rank-1'
+          : finishPosition === 2
+            ? 'pos-rank-2'
+            : finishPosition === 3
+              ? 'pos-rank-3'
+              : isOverallBestLap
+                ? 'pos-fastest-lap'
+                : '';
         
         const tds = row.map((cell, ci) => {
           if (ci === driverCol) return `<td class="text-left">${fullDrv}</td>`;
-          if (ci === fCol && idx === 0) return `<td class="pos-1">${cell}</td>`;
+          if (ci === fCol && idx === 0) return `<td class="pos-1 ${positionClass}">${cell}</td>`;
           if (ci === fCol && sCol !== -1) {
             const diff = parseInt(row[sCol], 10) - parseInt(cell, 10);
             const tag = !isNaN(diff) && diff !== 0
               ? `<span class="${diff > 0 ? 'gain-up' : 'gain-down'}">${diff > 0 ? '▲' : '▼'}${Math.abs(diff)}</span>`
               : '';
-            return `<td class="text-left">${cell}${tag}</td>`;
+            return `<td class="text-left ${positionClass}">${cell}${tag}</td>`;
           }
+          if (ci === fCol) return `<td class="${positionClass}">${cell}</td>`;
           if (ci === sCol) return `<td class="col-compact">${cell}</td>`;
           if (ci === numCol) return `<td><span class="car-num">${cell}</span></td>`;
           if (ci === intervalCol && idx === 0) return `<td>${cell} mph</td>`;
@@ -1131,9 +1186,7 @@
 
         let bestLapTd = '';
         if (hasBestLaps) {
-          const lapVal = bestLapsByNum[String(carNum).trim()];
-          const isOverall = lapVal && Math.abs(lapVal - overallBestLap) < 0.0005;
-          bestLapTd = `<td${isOverall ? ' class="led-most"' : ''}>${lapVal ? formatLapTime(lapVal) : '-'}</td>`;
+          bestLapTd = `<td${isOverallBestLap ? ' class="led-most"' : ''}>${lapVal ? formatLapTime(lapVal) : '-'}</td>`;
         }
         return `<tr class="${highlight}">${tds}${bestLapTd}</tr>`;
       }).join('');
@@ -1242,7 +1295,13 @@
             <tr class="${isDone ? 'highlight-player' : ''}">
               <td class="text-left">${i + 1}</td>
               <td>${tr.day}/${tr.month}</td>
-              <td class="text-left"><strong>${tr.name}</strong>${metaHtml}</td>
+              <td class="text-left">
+                <div class="event-name">
+                  <strong>${tr.name}</strong>
+                </div>
+                ${metaHtml}
+              </td>
+              <td class="text-center"><img id="eventTrackLogo-${i}" class="event-track-logo" alt=""></td>
               <td>${tr.laps}</td>
               <td class="text-left">${trackTitle}${trackDirBadge}</td>
               <td>${statusHtml}</td>
@@ -1256,6 +1315,7 @@
                 <th class="text-left">${t('col_num')}</th>
                 <th>${t('col_date')}</th>
                 <th class="text-left">${t('col_event')}</th>
+                <th>${t('col_track_logo', 'LOGO')}</th>
                 <th>${t('col_laps')}</th>
                 <th class="text-left">${t('col_track_dir')}</th>
                 <th>${t('col_status', 'STATUS')}</th>
@@ -1263,6 +1323,19 @@
             </thead>
             <tbody>${rows}</tbody>
           </table>`;
+
+        data.tracks.forEach(async (tr, i) => {
+          if (!tr.track_dir) return;
+          try {
+            const logo = await window.pywebview.api.get_track_logo(tr.track_dir);
+            if (logo) {
+              const img = document.getElementById(`eventTrackLogo-${i}`);
+              if (img) img.src = logo;
+            }
+          } catch (error) {
+            console.error('Erro ao carregar logo da pista:', error);
+          }
+        });
       }
 
       if (refreshDependentViews) rerenderLoadedViews();

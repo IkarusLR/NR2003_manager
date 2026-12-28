@@ -557,6 +557,73 @@
       updateNavButtons();
     }
 
+    let seasonBuilderMeta = null;
+    let modalCalendarEvents = [];
+    let modalInstalledTracks = [];
+    let editingCalendarDbId = null;
+
+    function escapeHtml(text) {
+      return String(text ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function guessSeriesType(seriesFolder) {
+      const low = String(seriesFolder || '').toLowerCase();
+      if (low.includes('truck') || low.includes('cts') || low.includes('cwts')) return 'truck';
+      if (low.includes('gns') || low.includes('bgn') || low.includes('nns') || low.includes('nxs') || low.includes('busch') || low.includes('xfinity') || low.includes('noaps')) return 'noaps';
+      return 'cup';
+    }
+
+    function getOfficialSeriesNameFromMeta(seriesType, year) {
+      const y = Number(year);
+      if (!seasonBuilderMeta || !seasonBuilderMeta.series_names || !y) return '';
+      const entries = seasonBuilderMeta.series_names[seriesType] || [];
+      const found = entries.find(e => y >= Number(e.start_year) && y <= Number(e.end_year));
+      return found ? found.name : '';
+    }
+
+    function updateSuggestedSeasonName() {
+      const seriesType = document.getElementById('modalSeriesTypeSelect')?.value || 'cup';
+      const year = document.getElementById('modalYearSelect')?.value || '';
+      const nameInput = document.getElementById('newSeasonName');
+      if (!nameInput) return;
+
+      const official = getOfficialSeriesNameFromMeta(seriesType, year);
+      if (official && year) {
+        nameInput.value = `${official} ${year}`;
+      } else if (year) {
+        nameInput.value = `${year}`;
+      }
+    }
+
+    function populateModalYearsForType(seriesType, preferredYear = '') {
+      const sel = document.getElementById('modalYearSelect');
+      if (!sel) return;
+      const years = seasonBuilderMeta?.available_years?.[seriesType] || [];
+      const prevVal = String(preferredYear || sel.value || '');
+      sel.innerHTML = '';
+      if (!years.length) {
+        sel.innerHTML = '<option value="">--</option>';
+        return;
+      }
+      for (const y of years) {
+        const opt = document.createElement('option');
+        opt.value = String(y);
+        opt.textContent = String(y);
+        sel.appendChild(opt);
+      }
+      if (prevVal && years.map(String).includes(prevVal)) {
+        sel.value = prevVal;
+      } else if (years.includes(2003)) {
+        sel.value = '2003';
+      } else {
+        sel.value = String(years[0]);
+      }
+    }
+
     async function openSeasonModal() {
       if (!currentGameData) {
         showAlert(t('missing_game_folder_before_season'));
@@ -566,10 +633,207 @@
       document.getElementById('newSeasonName').value = '';
       fillSelect('modalPlayerSelect', currentGameData.players, false);
       fillSelect('modalSeriesSelect', currentGameData.series, false);
+
+      seasonBuilderMeta = await window.pywebview.api.get_season_builder_meta();
+      const firstSeries = document.getElementById('modalSeriesSelect').value;
+      const guessedType = guessSeriesType(firstSeries);
+      document.getElementById('modalSeriesTypeSelect').value = guessedType;
+      populateModalYearsForType(guessedType);
+
       document.getElementById('seasonModal').classList.add('open');
 
       await onModalSeriesOrPlayerChange();
-      setTimeout(() => document.getElementById('newSeasonName').focus(), 50);
+      await onModalTypeOrYearChange();
+    }
+
+    async function onModalSeriesTypeChange() {
+      const seriesType = document.getElementById('modalSeriesTypeSelect').value;
+      populateModalYearsForType(seriesType);
+      await onModalTypeOrYearChange();
+    }
+
+    async function onModalTypeOrYearChange() {
+      const seriesType = document.getElementById('modalSeriesTypeSelect').value;
+      const year = Number(document.getElementById('modalYearSelect').value || 0);
+      updateSuggestedSeasonName();
+
+      if (!seriesType || !year) {
+        modalCalendarEvents = [];
+        modalInstalledTracks = [];
+        renderModalCalendarCards();
+        return;
+      }
+
+      const preview = await window.pywebview.api.get_calendar_preview(seriesType, year);
+      if (preview && preview.error) {
+        showAlert(preview.error);
+        return;
+      }
+
+      if (preview?.suggested_name) {
+        document.getElementById('newSeasonName').value = preview.suggested_name;
+      }
+
+      modalCalendarEvents = (preview?.events || []).map(ev => ({
+        ...ev,
+        discarded: false,
+      }));
+      modalInstalledTracks = preview?.installed_tracks || [];
+      renderModalCalendarCards();
+    }
+
+    function renderModalCalendarCards() {
+      const grid = document.getElementById('modalCalendarGrid');
+      const stats = document.getElementById('modalCalendarStats');
+      if (!grid) return;
+
+      const total = modalCalendarEvents.length;
+      const discarded = modalCalendarEvents.filter(e => e.discarded).length;
+      const active = modalCalendarEvents.filter(e => !e.discarded);
+      const unmatched = active.filter(e => !e.matched || !e.track_dir).length;
+      const matched = active.length - unmatched;
+
+      if (stats) {
+        stats.innerHTML = `
+          <span class="cal-badge">${t('cal_total', 'Total')}: ${total}</span>
+          <span class="cal-badge ok">✓ ${t('cal_matched', 'Vinculadas')}: ${matched}</span>
+          ${unmatched > 0 ? `<span class="cal-badge err">! ${t('cal_unmatched', 'Pendentes')}: ${unmatched}</span>` : ''}
+          ${discarded > 0 ? `<span class="cal-badge discard">${t('cal_discarded', 'Descartadas')}: ${discarded}</span>` : ''}
+        `;
+      }
+
+      if (!total) {
+        grid.innerHTML = `<div class="empty" style="grid-column:1/-1;">${t('cal_empty_year', 'Nenhuma corrida encontrada no banco para este ano e tipo de série.')}</div>`;
+        return;
+      }
+
+      grid.innerHTML = modalCalendarEvents.map((ev, idx) => {
+        const isUnmatched = !ev.discarded && (!ev.matched || !ev.track_dir);
+        const cls = ev.discarded ? 'cal-card discarded' : (isUnmatched ? 'cal-card unmatched' : 'cal-card');
+        const folderLabel = ev.track_dir
+          ? `📁 ${escapeHtml(ev.track_dir)}`
+          : `⚠ ${t('cal_track_not_found', 'Pasta não encontrada — clique para vincular')}`;
+        const statusBadge = ev.discarded
+          ? `<span class="cal-badge discard">${t('cal_discarded_badge', 'Descartado')}</span>`
+          : (isUnmatched ? `<span class="cal-badge err">${t('cal_unmatched_badge', 'Não vinculada')}</span>` : '');
+
+        return `
+          <div class="${cls}" onclick="openResolveTrackModal(${ev.id})">
+            <div class="cal-card-top">
+              <div class="cal-card-track">${escapeHtml(ev.track)}</div>
+              <span class="cal-card-index">#${idx + 1}</span>
+            </div>
+            <div class="cal-card-folder">${folderLabel}</div>
+            <div class="cal-card-event">${escapeHtml(ev.race)}</div>
+            <div class="cal-card-badges">
+              <span class="cal-badge">${escapeHtml(ev.date)}</span>
+              <span class="cal-badge">${t('cal_day_badge', 'Dia')} ${ev.day}</span>
+              <span class="cal-badge">${ev.laps} ${t('cal_laps_badge', 'voltas')}</span>
+              ${statusBadge}
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    function openResolveTrackModal(dbId) {
+      const ev = modalCalendarEvents.find(e => e.id === dbId);
+      if (!ev) return;
+
+      editingCalendarDbId = dbId;
+      const infoEl = document.getElementById('resolveTrackDbInfo');
+      if (infoEl) {
+        infoEl.textContent = `${ev.track} — ${ev.race} (${ev.date}, ${ev.laps} ${t('cal_laps_badge', 'voltas')})`;
+      }
+
+      const trackSel = document.getElementById('resolveTrackDirSelect');
+      trackSel.innerHTML = `<option value="">${t('select', '-- Selecione --')}</option>`;
+      for (const tr of modalInstalledTracks) {
+        const opt = document.createElement('option');
+        opt.value = tr.track_dir;
+        opt.textContent = `${tr.track_name} (${tr.track_dir})`;
+        trackSel.appendChild(opt);
+      }
+      if (ev.track_dir) {
+        trackSel.value = ev.track_dir;
+      }
+
+      const eventSel = document.getElementById('resolveEventSelect');
+      eventSel.innerHTML = '';
+      for (const item of modalCalendarEvents) {
+        const opt = document.createElement('option');
+        opt.value = String(item.id);
+        opt.textContent = `${item.day}/${item.month} — ${item.race} (${item.track})`;
+        eventSel.appendChild(opt);
+      }
+      eventSel.value = String(ev.id);
+
+      const discardBtn = document.getElementById('btnToggleDiscardEvent');
+      if (discardBtn) {
+        discardBtn.textContent = ev.discarded
+          ? t('restore_event', 'Restaurar Evento')
+          : t('discard_event', 'Descartar Evento');
+      }
+
+      document.getElementById('resolveTrackModal').classList.add('open');
+    }
+
+    function closeResolveTrackModal() {
+      editingCalendarDbId = null;
+      document.getElementById('resolveTrackModal').classList.remove('open');
+    }
+
+    function toggleDiscardModalEvent() {
+      if (editingCalendarDbId === null) return;
+      const ev = modalCalendarEvents.find(e => e.id === editingCalendarDbId);
+      if (!ev) return;
+      ev.discarded = !ev.discarded;
+      closeResolveTrackModal();
+      renderModalCalendarCards();
+    }
+
+    async function confirmResolveTrack() {
+      if (editingCalendarDbId === null) return;
+      const ev = modalCalendarEvents.find(e => e.id === editingCalendarDbId);
+      if (!ev) return;
+
+      const selectedDir = document.getElementById('resolveTrackDirSelect').value;
+      const selectedEventId = Number(document.getElementById('resolveEventSelect').value || ev.id);
+
+      if (!selectedDir) {
+        showAlert(t('resolve_track_required', 'Selecione uma pasta de pista em \\tracks ou descarte o evento.'));
+        return;
+      }
+
+      const res = await window.pywebview.api.save_track_alias(ev.track, selectedDir);
+      if (res && res.error) {
+        showAlert(res.error);
+        return;
+      }
+
+      // Atualiza o nome do evento se o usuário escolheu outro evento da lista
+      const chosenEv = modalCalendarEvents.find(e => e.id === selectedEventId);
+      if (chosenEv && chosenEv.id !== ev.id) {
+        ev.race = chosenEv.race;
+        ev.laps = chosenEv.laps;
+      }
+
+      // Aplica automaticamente o alias a todos os cards do mesmo db_track na prévia atual
+      const targetDbLow = ev.track.trim().toLowerCase();
+      for (const item of modalCalendarEvents) {
+        if (item.track.trim().toLowerCase() === targetDbLow) {
+          item.track_dir = res.track_dir;
+          item.track_name = res.track_name;
+          item.track_length = res.track_length || '';
+          item.max_starters = res.max_starters || '';
+          item.speed_limit_mph = res.speed_limit_mph || '';
+          item.matched = true;
+          item.match_source = 'alias';
+        }
+      }
+      ev.discarded = false;
+
+      closeResolveTrackModal();
+      renderModalCalendarCards();
     }
 
     async function onModalSeriesOrPlayerChange() {
@@ -609,8 +873,25 @@
       const player = document.getElementById('modalPlayerSelect').value;
       const series = document.getElementById('modalSeriesSelect').value;
       const roster = document.getElementById('modalRosterSelect').value;
+      const year = Number(document.getElementById('modalYearSelect').value || 0);
+      const seriesType = document.getElementById('modalSeriesTypeSelect').value || 'cup';
 
-      const res = await window.pywebview.api.create_season(name, player, series, roster);
+      const activeCalendar = modalCalendarEvents.filter(e => !e.discarded);
+      const unmatchedCount = activeCalendar.filter(e => !e.track_dir).length;
+      if (unmatchedCount > 0) {
+        showAlert(tf('cal_unmatched_before_create', { count: unmatchedCount }, `Existem ${unmatchedCount} pista(s) não vinculadas (borda vermelha). Vincule ou descarte antes de criar a temporada.`));
+        return;
+      }
+
+      const res = await window.pywebview.api.create_season(
+        name,
+        player,
+        series,
+        roster,
+        year,
+        seriesType,
+        activeCalendar
+      );
       if (res.error || res.error_code) {
         showAlert(getErrorText(res));
         return;
@@ -687,7 +968,8 @@
 
         const seriesData = await window.pywebview.api.load_series_data(
           details.series_folder,
-          details.roster_file || ''
+          details.roster_file || '',
+          details.name || ''
         );
         if (seriesData.error || seriesData.error_code) {
           showAlert(getErrorText(seriesData));

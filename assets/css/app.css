@@ -704,3 +704,221 @@
       -webkit-user-drag: none;
       pointer-events: none;
     }
+
+    /* Nova Temporada (Modal Expandido + Cards do Calendário) */
+    .modal.modal-season-builder {
+      width: 92vw;
+      max-width: 1200px;
+      height: 85vh;
+      max-height: 880px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .season-builder-header {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+
+    .season-builder-header .hint {
+      margin-top: 2px;
+    }
+
+    .season-builder-name-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 300px;
+      flex: 0 1 380px;
+    }
+
+    .season-builder-name-wrap label {
+      font-size: 10px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+
+    .season-builder-name-wrap input {
+      font-size: 13px;
+      padding: 6px 10px;
+      font-weight: 600;
+    }
+
+    .season-builder-controls {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px 12px;
+    }
+
+    .season-builder-controls select {
+      font-size: 12px;
+      padding: 5px 8px;
+      width: 100%;
+    }
+
+    .calendar-preview-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .calendar-preview-stats {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .calendar-order-hint {
+      font-size: 11px;
+      color: var(--text-3);
+    }
+
+    .calendar-cards-wrap {
+      flex: 1;
+      overflow-y: auto;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      padding: 12px;
+    }
+
+    .calendar-cards-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 10px;
+    }
+
+    .cal-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--ok);
+      border-radius: 6px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
+      user-select: none;
+    }
+
+    .cal-card:hover {
+      background: var(--hover);
+      transform: translateY(-1px);
+    }
+
+    .cal-card.unmatched {
+      border-top: 3px solid var(--error);
+      background: color-mix(in srgb, var(--error) 6%, var(--panel));
+    }
+
+    .cal-card.unmatched:hover {
+      background: color-mix(in srgb, var(--error) 12%, var(--panel));
+    }
+
+    .cal-card.discarded {
+      border-top: 3px solid var(--text-3);
+      opacity: 0.55;
+    }
+
+    .cal-card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .cal-card-index {
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-3);
+      flex-shrink: 0;
+    }
+
+    .cal-card-track {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.25;
+      flex: 1;
+    }
+
+    .cal-card-folder {
+      font-size: 11px;
+      color: var(--text-2);
+      font-family: Consolas, monospace;
+    }
+
+    .cal-card.unmatched .cal-card-folder {
+      color: var(--error);
+      font-family: inherit;
+      font-weight: 600;
+    }
+
+    .cal-card-event {
+      font-size: 12px;
+      color: var(--text-2);
+      line-height: 1.3;
+    }
+
+    .cal-card.discarded .cal-card-event,
+    .cal-card.discarded .cal-card-track {
+      text-decoration: line-through;
+    }
+
+    .cal-card-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: auto;
+      padding-top: 4px;
+    }
+
+    .cal-badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--text-2);
+      background: var(--surface-strong);
+      border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    .cal-badge.ok {
+      color: var(--ok);
+      border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+      background: color-mix(in srgb, var(--ok) 12%, transparent);
+    }
+
+    .cal-badge.err {
+      color: var(--error);
+      border-color: color-mix(in srgb, var(--error) 45%, transparent);
+      background: color-mix(in srgb, var(--error) 12%, transparent);
+    }
+
+    .cal-badge.discard {
+      color: var(--text-3);
+      border-color: var(--border-strong);
+    }
+
+    @media (max-width: 960px) {
+      .season-builder-controls {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }

@@ -113,7 +113,7 @@
 
     <div id="tab-tracks" class="tab-panel">
       <div id="tracksContainer" class="empty"><span data-i18n-html="empty_tracks">Crie ou selecione uma temporada para
-          carregar as pistas do <strong>2003season.ini</strong>.</span></div>
+          carregar o calendário selecionado.</span></div>
     </div>
   </main>
 
@@ -125,41 +125,97 @@
   </footer>
 
   <div class="modal-backdrop" id="seasonModal">
-    <div class="modal">
-      <h3 data-i18n="modal_new_season">Nova Temporada</h3>
-      <div class="hint" data-i18n="modal_season_hint">Player, Série e Roster ficam fixos para esta temporada após a
-        criação.</div>
-
-      <div class="field">
-        <label for="newSeasonName" data-i18n="modal_season_name">Nome da Temporada</label>
-        <input type="text" id="newSeasonName" data-i18n-placeholder="modal_season_placeholder"
-          placeholder="Ex.: Winston Cup 2003" onkeydown="if(event.key==='Enter') confirmCreateSeason()" />
+    <div class="modal modal-season-builder">
+      <div class="season-builder-header">
+        <div>
+          <h3 data-i18n="modal_new_season">Nova Temporada</h3>
+          <div class="hint" data-i18n="modal_season_hint">Player, Série, Roster e Calendário ficam fixos para esta temporada após a criação.</div>
+        </div>
+        <div class="season-builder-name-wrap">
+          <label for="newSeasonName" data-i18n="modal_season_name">Nome da Temporada</label>
+          <input type="text" id="newSeasonName" data-i18n-placeholder="modal_season_placeholder"
+            placeholder="Ex.: Winston Cup Series 1991" onkeydown="if(event.key==='Enter') confirmCreateSeason()" />
+        </div>
       </div>
 
-      <div class="field">
-        <label for="modalPlayerSelect" data-i18n="player">Player</label>
-        <select id="modalPlayerSelect" onchange="onModalSeriesOrPlayerChange()">
-          <option value="" data-i18n="select">-- Selecione --</option>
-        </select>
+      <div class="season-builder-controls">
+        <div class="field">
+          <label for="modalPlayerSelect" data-i18n="player">Player</label>
+          <select id="modalPlayerSelect" onchange="onModalSeriesOrPlayerChange()">
+            <option value="" data-i18n="select">-- Selecione --</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="modalYearSelect" data-i18n="season_year">Ano da Temporada</label>
+          <select id="modalYearSelect" onchange="onModalTypeOrYearChange()">
+            <option value="">--</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="modalSeriesSelect" data-i18n="series">Série</label>
+          <select id="modalSeriesSelect" onchange="onModalSeriesOrPlayerChange()">
+            <option value="" data-i18n="select">-- Selecione --</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="modalSeriesTypeSelect" data-i18n="series_type">Tipo da Série</label>
+          <select id="modalSeriesTypeSelect" onchange="onModalSeriesTypeChange()">
+            <option value="cup">Cup</option>
+            <option value="noaps">NOAPS (Xfinity / Busch)</option>
+            <option value="truck">Truck</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="modalRosterSelect" data-i18n="roster">Roster (.lst)</label>
+          <select id="modalRosterSelect">
+            <option value="" data-i18n="select_series_first">-- Selecione uma Série --</option>
+          </select>
+        </div>
       </div>
 
-      <div class="field">
-        <label for="modalSeriesSelect" data-i18n="series">Série</label>
-        <select id="modalSeriesSelect" onchange="onModalSeriesOrPlayerChange()">
-          <option value="" data-i18n="select">-- Selecione --</option>
-        </select>
+      <div class="calendar-preview-bar">
+        <div class="calendar-preview-stats" id="modalCalendarStats"></div>
+        <span class="calendar-order-hint" data-i18n="calendar_order_hint">Ordem fixa conforme dia/mês do banco de dados. Clique em uma pista para vincular ou descartar.</span>
       </div>
 
-      <div class="field">
-        <label for="modalRosterSelect" data-i18n="roster">Roster (.lst)</label>
-        <select id="modalRosterSelect">
-          <option value="" data-i18n="select_series_first">-- Selecione uma Série --</option>
-        </select>
+      <div class="calendar-cards-wrap">
+        <div class="calendar-cards-grid" id="modalCalendarGrid"></div>
       </div>
 
       <div class="modal-actions">
         <button onclick="closeSeasonModal()" data-i18n="cancel">Cancelar</button>
-        <button class="primary" onclick="confirmCreateSeason()" data-i18n="create">Criar</button>
+        <button class="primary" onclick="confirmCreateSeason()" data-i18n="create_season">Criar Temporada</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="resolveTrackModal" style="z-index: 170;">
+    <div class="modal" style="width: 500px;">
+      <h3 data-i18n="resolve_track_title">Vincular Pista e Evento</h3>
+      <div class="hint" id="resolveTrackDbInfo"></div>
+
+      <div class="field">
+        <label for="resolveTrackDirSelect" data-i18n="resolve_track_folder_label">Pasta da pista em \tracks</label>
+        <select id="resolveTrackDirSelect">
+          <option value="" data-i18n="select">-- Selecione --</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="resolveEventSelect" data-i18n="resolve_event_label">Evento do banco de dados</label>
+        <select id="resolveEventSelect"></select>
+      </div>
+
+      <div class="modal-actions" style="justify-content: space-between;">
+        <button class="danger" id="btnToggleDiscardEvent" onclick="toggleDiscardModalEvent()" data-i18n="discard_event">Descartar Evento</button>
+        <div style="display:flex; gap:8px;">
+          <button onclick="closeResolveTrackModal()" data-i18n="cancel">Cancelar</button>
+          <button class="primary" onclick="confirmResolveTrack()" data-i18n="save_link">Salvar Vínculo</button>
+        </div>
       </div>
     </div>
   </div>
@@ -224,7 +280,7 @@
       <div class="hint" id="eventModalInfo"></div>
 
       <div class="field">
-        <label for="eventAssignSelect" data-i18n="event_modal_label">Evento no 2003season.ini</label>
+        <label for="eventAssignSelect" data-i18n="event_modal_label">Evento no Calendário</label>
         <select id="eventAssignSelect"></select>
       </div>
 

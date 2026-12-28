@@ -6,3 +6,4 @@ build/
 dist/
 data/settings.json
 data/seasons.json
+data/telemetry_log.json

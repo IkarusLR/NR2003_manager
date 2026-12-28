@@ -1,10 +1,12 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
+
 <head>
   <meta charset="UTF-8" />
   <title data-i18n="app_title">Season &amp; Race Results Manager</title>
   <link rel="stylesheet" href="css/app.css" />
 </head>
+
 <body>
   <header class="drag-region pywebview-drag-region">
     <div class="brand">
@@ -15,9 +17,12 @@
       <button id="btnLaunchGame" class="primary" onclick="launchGame()" data-i18n="launch_game">▶ Jogar NR2003</button>
       <button onclick="openSettingsModal()" data-i18n="options">⚙ Opções</button>
       <div class="window-controls">
-        <button class="win-btn" onclick="window.pywebview.api.minimize_window()" data-i18n-title="window_minimize" title="Minimizar">—</button>
-        <button class="win-btn" onclick="window.pywebview.api.toggle_maximize()" data-i18n-title="window_maximize" title="Maximizar / Restaurar">□</button>
-        <button class="win-btn close" onclick="window.pywebview.api.close_window()" data-i18n-title="window_close" title="Fechar">✕</button>
+        <button class="win-btn" onclick="window.pywebview.api.minimize_window()" data-i18n-title="window_minimize"
+          title="Minimizar">—</button>
+        <button class="win-btn" onclick="window.pywebview.api.toggle_maximize()" data-i18n-title="window_maximize"
+          title="Maximizar / Restaurar">□</button>
+        <button class="win-btn close" onclick="window.pywebview.api.close_window()" data-i18n-title="window_close"
+          title="Fechar">✕</button>
       </div>
     </div>
   </header>
@@ -26,13 +31,16 @@
     <div class="field">
       <label for="seasonSelect" data-i18n="season">Temporada</label>
       <div class="inline-row">
-        <button class="nav-btn" id="btnPrevSeason" onclick="stepSelect('seasonSelect', -1, onSeasonChange)" data-i18n-title="nav_prev">◀</button>
+        <button class="nav-btn" id="btnPrevSeason" onclick="stepSelect('seasonSelect', -1, onSeasonChange)"
+          data-i18n-title="nav_prev">◀</button>
         <select id="seasonSelect" onchange="onSeasonChange()">
           <option value="" data-i18n="none">-- Nenhuma --</option>
         </select>
-        <button class="nav-btn" id="btnNextSeason" onclick="stepSelect('seasonSelect', 1, onSeasonChange)" data-i18n-title="nav_next">▶</button>
+        <button class="nav-btn" id="btnNextSeason" onclick="stepSelect('seasonSelect', 1, onSeasonChange)"
+          data-i18n-title="nav_next">▶</button>
         <button class="primary" onclick="openSeasonModal()" data-i18n="new_btn">+ Nova</button>
-        <button class="danger" id="btnDeleteSeason" onclick="deleteCurrentSeason()" data-i18n-title="delete_season_title" title="Excluir temporada" style="display:none;">✕</button>
+        <button class="danger" id="btnDeleteSeason" onclick="deleteCurrentSeason()"
+          data-i18n-title="delete_season_title" title="Excluir temporada" style="display:none;">✕</button>
       </div>
     </div>
 
@@ -54,11 +62,13 @@
     <div class="field">
       <label for="importedRaceSelect" data-i18n="imported_race">Corrida Importada</label>
       <div class="inline-row">
-        <button class="nav-btn" id="btnPrevRace" onclick="stepSelect('importedRaceSelect', -1, onImportedRaceSelect)" data-i18n-title="nav_prev">◀</button>
+        <button class="nav-btn" id="btnPrevRace" onclick="stepSelect('importedRaceSelect', -1, onImportedRaceSelect)"
+          data-i18n-title="nav_prev">◀</button>
         <select id="importedRaceSelect" onchange="onImportedRaceSelect()">
           <option value="" data-i18n="none">-- Nenhuma --</option>
         </select>
-        <button class="nav-btn" id="btnNextRace" onclick="stepSelect('importedRaceSelect', 1, onImportedRaceSelect)" data-i18n-title="nav_next">▶</button>
+        <button class="nav-btn" id="btnNextRace" onclick="stepSelect('importedRaceSelect', 1, onImportedRaceSelect)"
+          data-i18n-title="nav_next">▶</button>
         <button class="primary" onclick="importHtml()" data-i18n="import_html">Importar Nova Corrida</button>
       </div>
     </div>
@@ -73,16 +83,20 @@
   </div>
 
   <nav class="tabs">
-    <button class="tab active" data-tab="championship" onclick="switchTab('championship')" data-i18n="tab_championship">Campeonato</button>
-    <button class="tab" data-tab="results" onclick="switchTab('results')" data-i18n="tab_results">Resultados da Corrida</button>
-    <button class="tab" data-tab="drivers" onclick="switchTab('drivers')" data-i18n="tab_drivers">Pilotos Ativos</button>
+    <button class="tab active" data-tab="championship" onclick="switchTab('championship')"
+      data-i18n="tab_championship">Campeonato</button>
+    <button class="tab" data-tab="results" onclick="switchTab('results')" data-i18n="tab_results">Resultados da
+      Corrida</button>
+    <button class="tab" data-tab="drivers" onclick="switchTab('drivers')" data-i18n="tab_drivers">Pilotos
+      Ativos</button>
     <button class="tab" data-tab="tracks" onclick="switchTab('tracks')" data-i18n="tab_tracks">Calendário</button>
   </nav>
 
   <main>
     <div id="tab-championship" class="tab-panel active">
       <div id="championshipContainer" class="empty" data-i18n-html="empty_championship">
-        Clique em <strong>+ Nova</strong> para criar uma temporada e depois em <strong>+ Importar HTML</strong> para somar os resultados.
+        Clique em <strong>+ Nova</strong> para criar uma temporada e depois em <strong>+ Importar HTML</strong> para
+        somar os resultados.
       </div>
     </div>
 
@@ -93,11 +107,13 @@
     </div>
 
     <div id="tab-drivers" class="tab-panel">
-      <div id="driversContainer" class="empty"><span data-i18n="empty_drivers">Crie ou selecione uma temporada para listar os pilotos ativos (+) do Roster escolhido.</span></div>
+      <div id="driversContainer" class="empty"><span data-i18n="empty_drivers">Crie ou selecione uma temporada para
+          listar os pilotos ativos (+) do Roster escolhido.</span></div>
     </div>
 
     <div id="tab-tracks" class="tab-panel">
-      <div id="tracksContainer" class="empty"><span data-i18n-html="empty_tracks">Crie ou selecione uma temporada para carregar as pistas do <strong>2003season.ini</strong>.</span></div>
+      <div id="tracksContainer" class="empty"><span data-i18n-html="empty_tracks">Crie ou selecione uma temporada para
+          carregar as pistas do <strong>2003season.ini</strong>.</span></div>
     </div>
   </main>
 
@@ -111,11 +127,13 @@
   <div class="modal-backdrop" id="seasonModal">
     <div class="modal">
       <h3 data-i18n="modal_new_season">Nova Temporada</h3>
-      <div class="hint" data-i18n="modal_season_hint">Player, Série e Roster ficam fixos para esta temporada após a criação.</div>
+      <div class="hint" data-i18n="modal_season_hint">Player, Série e Roster ficam fixos para esta temporada após a
+        criação.</div>
 
       <div class="field">
         <label for="newSeasonName" data-i18n="modal_season_name">Nome da Temporada</label>
-        <input type="text" id="newSeasonName" data-i18n-placeholder="modal_season_placeholder" placeholder="Ex.: Winston Cup 2003" onkeydown="if(event.key==='Enter') confirmCreateSeason()" />
+        <input type="text" id="newSeasonName" data-i18n-placeholder="modal_season_placeholder"
+          placeholder="Ex.: Winston Cup 2003" onkeydown="if(event.key==='Enter') confirmCreateSeason()" />
       </div>
 
       <div class="field">
@@ -153,7 +171,8 @@
       <div class="field">
         <label data-i18n="settings_game_dir">Local de Instalação do Jogo (NR2003.exe)</label>
         <div class="inline-row">
-          <div class="static-value" id="settingsGamePath" style="flex:1;" data-i18n="settings_no_folder">Nenhuma pasta selecionada</div>
+          <div class="static-value" id="settingsGamePath" style="flex:1;" data-i18n="settings_no_folder">Nenhuma pasta
+            selecionada</div>
           <button onclick="selectFolder()" data-i18n="settings_change">Alterar...</button>
         </div>
       </div>
@@ -228,4 +247,5 @@
 
   <script src="js/app.js"></script>
 </body>
+
 </html>

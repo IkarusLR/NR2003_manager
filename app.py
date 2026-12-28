@@ -28,6 +28,7 @@ DATA_DIR = BASE_DIR / "data"
 SEASONS_FILE = DATA_DIR / "seasons.json"
 SETTINGS_FILE = DATA_DIR / "settings.json"
 TRANSLATE_FILE = ASSETS_DIR / "translate.json"
+POINTS_SYSTEM_FILE = ASSETS_DIR / "database" / "NASCAR_Points_System.json"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 TELEMETRY_LOG_FILE = DATA_DIR / "telemetry_log.json"
 TELEMETRY_BRIDGE_EXE = BUNDLE_DIR / "papytelem_bridge.exe"
@@ -234,6 +235,70 @@ def _safe_int(val: str) -> int:
         return 0
 
 
+def _normalize_range(label: str) -> str:
+    return (label or "").replace("–", "-").replace("—", "-").strip()
+
+
+def load_points_system(year_range: str = "1949-2003") -> dict:
+    """Carrega a tabela de pontuação do NASCAR_Points_System.json."""
+    if not POINTS_SYSTEM_FILE.is_file():
+        return {}
+    try:
+        systems = json.loads(POINTS_SYSTEM_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+    target = _normalize_range(year_range)
+    for item in systems:
+        if _normalize_range(item.get("year_range", "")) == target:
+            return item
+    return systems[0] if systems else {}
+
+
+def _ordinal_key(pos: int) -> str:
+    """Converte 1 -> '1st', 2 -> '2nd', 3 -> '3rd', 4 -> '4th', 21 -> '21st', etc."""
+    if 10 <= (pos % 100) <= 20:
+        suffix = "th"
+    else:
+        suffix = {1: "st", 2: "nd", 3: "rd"}.get(pos % 10, "th")
+    return f"{pos}{suffix}"
+
+
+def calculate_race_points(standings_rows: list[dict], year_range: str = "1949-2003") -> list[dict]:
+    """
+    Calcula os pontos para cada linha da corrida.
+    Cada item de standings_rows deve ter ao menos: {"finish": int, "laps_led": int}.
+    Retorna a mesma lista preenchida com "points" e "led_most": bool.
+    """
+    rule = load_points_system(year_range)
+    pos_map = rule.get("points_by_position", {})
+    bonus = rule.get("bonus_points", {})
+
+    pts_lead_lap = int(bonus.get("lead_a_lap", 0))
+    pts_lead_most = int(bonus.get("lead_the_most_laps", 0))
+    pts_win = int(bonus.get("win_the_race", 0))
+
+    max_led = max((int(r.get("laps_led", 0) or 0) for r in standings_rows), default=0)
+
+    for r in standings_rows:
+        pos = int(r.get("finish", 0) or 0)
+        led = int(r.get("laps_led", 0) or 0)
+
+        pts = int(pos_map.get(_ordinal_key(pos), 0))
+        if pos == 1:
+            pts += pts_win
+        if led > 0:
+            pts += pts_lead_lap
+        if max_led > 0 and led == max_led:
+            pts += pts_lead_most
+            r["led_most"] = True
+        else:
+            r["led_most"] = False
+
+        r["points"] = pts
+
+    return standings_rows
+
 def _short_key_from_parts(first_name: str, last_name: str) -> str:
     fn = first_name.strip().lower()
     ln = last_name.strip().lower()
@@ -378,7 +443,6 @@ class Api:
 
     def toggle_maximize(self):
         if self._window:
-            self._window.toggle_fullscreen() if False else None
             # Alterna entre maximizado e restaurado
             if getattr(self, "_is_max", False):
                 self._window.restore()
@@ -660,7 +724,7 @@ class Api:
                     continue
 
                 ev_type = ev.get("type")
-                if ev_type not in ("session", "best_lap"):
+                if ev_type not in ("session", "best_lap", "standings"):
                     continue
 
                 s_key = f"{ev.get('track', '')}|{ev.get('session_num', 0)}|{ev.get('session_cookie', 0)}"
@@ -673,6 +737,7 @@ class Api:
                         "real_seconds": 0.0,
                         "sim_seconds": 0.0,
                         "best_laps": {},
+                        "standings": None,
                     },
                 )
 
@@ -692,6 +757,26 @@ class Api:
                                 "driver": ev.get("driver", ""),
                                 "best_lap": lap_time,
                             }
+                elif ev_type == "standings":
+                    prev_st = session_entry.get("standings")
+                    is_official = bool(ev.get("official"))
+                    # Nunca sobrescreve um snapshot oficial com um não-oficial
+                    if prev_st and prev_st.get("official") and not is_official:
+                        continue
+                    session_entry["track"] = ev.get("track", session_entry["track"])
+                    session_entry["session_type"] = ev.get("session_type", session_entry["session_type"])
+                    session_entry["session_num"] = ev.get("session_num", session_entry["session_num"])
+                    session_entry["standings"] = {
+                        "official": is_official,
+                        "is_race": bool(ev.get("is_race")),
+                        "laps_complete": int(ev.get("laps_complete", 0) or 0),
+                        "average_lap": round(float(ev.get("average_lap", 0) or 0), 3),
+                        "cautions": int(ev.get("cautions", 0) or 0),
+                        "caution_laps": int(ev.get("caution_laps", 0) or 0),
+                        "lead_changes": int(ev.get("lead_changes", 0) or 0),
+                        "fastest_lap": ev.get("fastest_lap"),
+                        "entries": ev.get("entries", []),
+                    }
 
         reader = None
         if bridge_proc:
@@ -821,6 +906,235 @@ class Api:
             "total_game_seconds": entries[chosen_idx].get("total_game_seconds", 0),
             "sessions": entries[chosen_idx].get("sessions", []),
         }
+
+    def _build_race_from_telemetry_run(self, run_entry: dict, year_range: str = "1949-2003") -> dict:
+        """Converte um run do telemetry_log.json para o mesmo formato retornado por parse_race_html_file()."""
+        tel_sessions = run_entry.get("sessions", [])
+        started_at = run_entry.get("started_at", "")
+        run_id = run_entry.get("id", "telemetry")
+
+        # Formata data no padrão curto MM/DD/YY (similar ao HTML do NR2003)
+        date_str = started_at[:10]
+        try:
+            dt = datetime.fromisoformat(started_at)
+            date_str = dt.strftime("%m/%d/%y")
+        except Exception:
+            pass
+
+        # Descobre o diretório da pista pela sessão Race (ou primeira sessão disponível)
+        race_tel = next(
+            (s for s in tel_sessions if (s.get("session_type") or "").lower() == "race" and s.get("standings")),
+            None,
+        )
+        track_dir = (race_tel or (tel_sessions[0] if tel_sessions else {})).get("track", "")
+        track_info = self._get_track_ini_info(track_dir)
+        track_name = track_info.get("track_name") or track_dir or "-"
+
+        parsed_sessions: list[dict] = []
+        race_stats: dict[str, str] = {}
+
+        quali_tel = next(
+            (
+                session for session in tel_sessions
+                if (session.get("session_type") or "").lower().startswith("qualif")
+                and session.get("standings")
+            ),
+            None,
+        )
+        quali_pos_by_car = {}
+        if quali_tel:
+            for entry in quali_tel["standings"].get("entries", []):
+                car_num = str(entry.get("car_num", "")).strip()
+                if car_num:
+                    quali_pos_by_car[car_num] = int(entry.get("pos", 0) or 0)
+
+        for s in tel_sessions:
+            st = s.get("standings")
+            if not st or not st.get("entries"):
+                continue
+
+            s_type = (s.get("session_type") or "Session").strip()
+            entries = sorted(st.get("entries", []), key=lambda x: int(x.get("pos", 999)))
+
+            if s_type.lower() == "race":
+                # Prepara linhas para calcular pontos pelo NASCAR_Points_System.json
+                calc_rows = [
+                    {
+                        "finish": int(e.get("pos", 0) or 0),
+                        "laps_led": int(e.get("laps_led", 0) or 0),
+                        "entry": e,
+                    }
+                    for e in entries
+                ]
+                calculate_race_points(calc_rows, year_range=year_range)
+
+                # Converte track_length do track.ini (ex.: "2.5 miles")
+                length_miles = 0.0
+                raw_len = track_info.get("track_length", "")
+                m_len = re.search(r"([\d.]+)", raw_len)
+                if m_len:
+                    length_miles = float(m_len.group(1))
+
+                avg_lap_sec = float(st.get("average_lap", 0) or 0)
+                st_laps_complete = int(st.get("laps_complete", 0) or 0)
+                leader_laps = max(
+                    int(entries[0].get("lap", 0) or 0) if entries else 0,
+                    st_laps_complete,
+                )
+
+                rows = []
+                for cr in calc_rows:
+                    e = cr["entry"]
+                    pos = int(e.get("pos", 0) or 0)
+                    car_num = str(e.get("car_num", "")).strip()
+                    start_pos = quali_pos_by_car.get(car_num, 0) if quali_tel else 0
+                    if start_pos <= 0:
+                        start_pos = int(e.get("start_pos", 0) or 0)
+                    if start_pos <= 0:
+                        start_pos = pos
+                    driver = str(e.get("driver", "")).strip()
+                    laps_down = int(e.get("lap", 0) or 0)
+                    laps = max(0, st_laps_complete - laps_down)
+                    led = int(e.get("laps_led", 0) or 0)
+                    status = str(e.get("status", "Running")).strip() or "Running"
+
+                    # Reseta interval explicitamente para cada piloto
+                    interval = "-"
+                    if pos == 1:
+                        if length_miles > 0 and avg_lap_sec > 0:
+                            mph = (length_miles * 3600.0) / avg_lap_sec
+                            interval = f"{mph:.3f}"
+                        elif avg_lap_sec > 0:
+                            interval = f"{avg_lap_sec:.3f}"
+                        else:
+                            interval = "0.000"
+                    elif leader_laps > 0 and laps > 0 and laps < leader_laps:
+                        interval = f"-{leader_laps - laps}L"
+                    else:
+                        t_diff = float(e.get("time", 0) or 0)
+                        interval = f"-{t_diff:.3f}" if t_diff > 0 else "0.000"
+
+                    led_str = f"{led}*" if cr.get("led_most") else str(led)
+                    rows.append([
+                        str(pos),
+                        str(start_pos),
+                        car_num,
+                        driver,
+                        interval,
+                        str(laps),
+                        led_str,
+                        str(cr.get("points", 0)),
+                        status,
+                    ])
+
+                parsed_sessions.append({
+                    "name": "Race",
+                    "headers": ["F", "S", "#", "DRIVER", "INTERVAL", "LAPS", "LED", "POINTS", "STATUS"],
+                    "rows": rows,
+                    "weather": "",
+                })
+
+                drivers_who_led = sum(1 for e in entries if int(e.get("laps_led", 0) or 0) > 0)
+                race_stats["Caution Flags"] = f"{st.get('cautions', 0)} ({st.get('caution_laps', 0)} laps)"
+                race_stats["Lead Changes"] = f"{st.get('lead_changes', 0)} ({drivers_who_led} driver{'s' if drivers_who_led != 1 else ''})"
+            else:
+                rows = []
+                for e in entries:
+                    t_val = float(e.get("time", 0) or 0)
+                    rows.append([
+                        str(e.get("pos", "")),
+                        str(e.get("car_num", "")).strip(),
+                        str(e.get("driver", "")).strip(),
+                        f"{t_val:.3f}" if t_val > 0 else "-",
+                    ])
+                parsed_sessions.append({
+                    "name": s_type,
+                    "headers": ["P", "#", "DRIVER", "TIME"],
+                    "rows": rows,
+                    "weather": "",
+                })
+
+        filename = f"{run_id}_{track_dir or 'race'}.telem"
+        return {
+            "filename": filename,
+            "path": "",
+            "source": "telemetry",
+            "meta": {
+                "track": track_name,
+                "track_dir": track_dir,
+                "date": date_str,
+            },
+            "race_stats": race_stats,
+            "sessions": parsed_sessions,
+            "event_id": "",
+            "telemetry": {
+                "run_id": run_id,
+                "started_at": started_at,
+                "total_game_seconds": run_entry.get("total_game_seconds", 0),
+                "sessions": tel_sessions,
+            },
+        }
+
+    def get_pending_telemetry_runs(self):
+        """Lista execuções salvas no telemetry_log.json que possuem standings de Race e ainda não foram importadas."""
+        entries = self._load_telemetry_log()
+        pending = []
+        for e in entries:
+            if e.get("used_in"):
+                continue
+            race_s = next(
+                (s for s in e.get("sessions", []) if (s.get("session_type") or "").lower() == "race" and s.get("standings")),
+                None,
+            )
+            if not race_s:
+                continue
+            track_dir = race_s.get("track", "")
+            t_info = self._get_track_ini_info(track_dir)
+            pending.append({
+                "id": e.get("id", ""),
+                "started_at": e.get("started_at", ""),
+                "track_dir": track_dir,
+                "track_name": t_info.get("track_name") or track_dir or "-",
+                "laps_complete": race_s["standings"].get("laps_complete", 0),
+                "official": bool(race_s["standings"].get("official")),
+            })
+        return {"runs": pending}
+
+    def import_race_from_telemetry(self, season_name: str, run_id: str, year_range: str = "1949-2003"):
+        """Converte um snapshot de telemetria em corrida da temporada e marca como usado."""
+        if season_name not in self._seasons:
+            return {
+                "error_code": "err_season_required_import",
+                "error": "Selecione ou crie uma temporada antes de importar.",
+            }
+
+        entries = self._load_telemetry_log()
+        idx = next((i for i, e in enumerate(entries) if e.get("id") == run_id), -1)
+        if idx == -1:
+            return {"error": "Registro de telemetria não encontrado."}
+
+        parsed = self._build_race_from_telemetry_run(entries[idx], year_range=year_range)
+        if not parsed.get("sessions"):
+            return {"error": "Esta execução não contém dados de standings para importar."}
+
+        races = self._seasons[season_name].setdefault("races", [])
+        if any(r["filename"].lower() == parsed["filename"].lower() for r in races):
+            return {"error": "Esta corrida da telemetria já foi importada na temporada."}
+
+        races.append(parsed)
+        entries[idx]["used_in"] = parsed["filename"]
+        self._save_telemetry_log(entries)
+        self._save_seasons_disk()
+
+        details = self.get_season_details(season_name)
+        details["imported"] = [parsed["filename"]]
+        details["imported_items"] = [{
+            "filename": parsed["filename"],
+            "track": parsed["meta"]["track"],
+            "date": parsed["meta"]["date"],
+        }]
+        details["skipped"] = []
+        return details
 
     def save_language(self, lang: str):
         self._settings["language"] = lang or "pt-BR"
@@ -1121,10 +1435,46 @@ class Api:
                 "error_code": "err_season_not_found",
                 "error": "Temporada não encontrada.",
             }
-        for r in self._seasons[season_name].get("races", []):
-            if r["filename"] == filename:
-                r["event_id"] = event_id or ""
-                break
+
+        races = self._seasons[season_name].get("races", [])
+        target_race = next((r for r in races if r["filename"] == filename), None)
+        if not target_race:
+            return self.get_season_details(season_name)
+
+        target_race["event_id"] = event_id or ""
+
+        # Se este arquivo for um HTML (não .telem) e já existir uma entrada de telemetria
+        # vinculada ao mesmo event_id, mescla a telemetria no HTML e remove a duplicata.
+        if event_id and target_race.get("source") != "telemetry":
+            telem_race = next(
+                (
+                    r for r in races
+                    if r is not target_race
+                    and r.get("event_id") == event_id
+                    and r.get("source") == "telemetry"
+                ),
+                None,
+            )
+            if telem_race:
+                # Preserva a telemetria (duração das sessões e melhores voltas)
+                if telem_race.get("telemetry"):
+                    target_race["telemetry"] = telem_race["telemetry"]
+
+                    # Atualiza o used_in no telemetry_log.json para apontar para o HTML
+                    run_id = telem_race["telemetry"].get("run_id")
+                    if run_id:
+                        entries = self._load_telemetry_log()
+                        for entry in entries:
+                            if entry.get("id") == run_id:
+                                entry["used_in"] = target_race["filename"]
+                                break
+                        self._save_telemetry_log(entries)
+
+                # Remove a entrada .telem duplicada da temporada
+                self._seasons[season_name]["races"] = [
+                    r for r in races if r is not telem_race
+                ]
+
         self._save_seasons_disk()
         return self.get_season_details(season_name)
 

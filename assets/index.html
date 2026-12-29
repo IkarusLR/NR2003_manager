@@ -171,6 +171,14 @@
           </select>
         </div>
 
+        <div class="field points-select-wrap" onmouseenter="renderPointsSystemTooltip()">
+          <label for="modalPointsSystemSelect" data-i18n="points_system">Pontuação</label>
+          <select id="modalPointsSystemSelect" onchange="renderPointsSystemTooltip()">
+            <option value="1949-2003">1949-2003</option>
+          </select>
+          <div id="pointsSystemTooltip" class="points-tooltip" aria-hidden="true"></div>
+        </div>
+
         <div class="field">
           <label for="modalRosterSelect" data-i18n="roster">Roster (.lst)</label>
           <select id="modalRosterSelect">

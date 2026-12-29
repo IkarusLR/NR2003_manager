@@ -677,7 +677,7 @@ class Api:
             "last_race": last_race,
             "theme": {
                 "mode": self._settings.get("theme_mode", "dark"),
-                "palette": self._settings.get("theme_palette", "graphite"),
+                "palette": self._settings.get("theme_palette", "nr2003"),
             },
             "language": self._settings.get("language", "pt-BR"),
             "translations": self._load_translations(),
@@ -1325,10 +1325,29 @@ class Api:
             except Exception:
                 pass
 
+        points_systems = []
+        points_systems_data = {}
+        if POINTS_SYSTEM_FILE.is_file():
+            try:
+                raw_ps = json.loads(POINTS_SYSTEM_FILE.read_text(encoding="utf-8"))
+                if isinstance(raw_ps, list):
+                    for item in raw_ps:
+                        yr = str(item.get("year_range", "")).strip()
+                        if yr:
+                            points_systems.append(yr)
+                            points_systems_data[yr] = {
+                                "points_by_position": item.get("points_by_position", {}),
+                                "bonus_points": item.get("bonus_points", {}),
+                            }
+            except Exception:
+                pass
+
         return {
             "series_types": ["cup", "noaps", "truck"],
             "series_names": series_names,
             "available_years": available_years,
+            "points_systems": points_systems,
+            "points_systems_data": points_systems_data,
         }
 
     def get_calendar_preview(self, series_type: str, year: int):
@@ -1483,6 +1502,7 @@ class Api:
         year: int = 0,
         series_type: str = "",
         calendar: list | None = None,
+        points_system: str = "",
     ):
         clean = (name or "").strip()
         if not self._game_dir:
@@ -1555,6 +1575,7 @@ class Api:
             "roster_file": roster_file,
             "year": year_int,
             "series_type": (series_type or "").strip().lower(),
+            "points_system": (points_system or "").strip() or "1949-2003",
             "calendar": normalized_calendar,
             "races": [],
         }
@@ -1608,6 +1629,7 @@ class Api:
             "roster_file": s.get("roster_file", ""),
             "year": s.get("year", 0),
             "series_type": s.get("series_type", ""),
+            "points_system": s.get("points_system", "1949-2003"),
             "calendar": s.get("calendar", []),
             "races": [
                 {

@@ -855,7 +855,7 @@
 
     .season-builder-controls {
       display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-columns: repeat(6, minmax(0, 1fr));
       gap: 10px;
       background: var(--surface);
       border: 1px solid var(--border);
@@ -867,6 +867,87 @@
       font-size: 12px;
       padding: 5px 8px;
       width: 100%;
+    }
+
+    .points-select-wrap {
+      position: relative;
+    }
+
+    .points-tooltip {
+      position: absolute;
+      top: calc(100% + 6px);
+      right: 0;
+      width: 300px;
+      background: var(--panel);
+      border: 1px solid var(--border-strong);
+      border-top: 3px solid var(--accent);
+      border-radius: 6px;
+      padding: 10px 12px;
+      box-shadow: var(--shadow);
+      z-index: 260;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translateY(-4px);
+      transition: opacity 0.14s ease, transform 0.14s ease, visibility 0.14s ease;
+    }
+
+    .points-select-wrap:hover .points-tooltip {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0);
+    }
+
+    .points-tooltip-title {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent);
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      margin-bottom: 6px;
+      padding-bottom: 4px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .points-tooltip-cols {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 0 14px;
+    }
+
+    .points-tooltip-col {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .points-tooltip-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      line-height: 1.45;
+      color: var(--text-2);
+    }
+
+    .points-tooltip-row strong {
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .points-tooltip-bonus {
+      margin-top: 8px;
+      padding-top: 6px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      font-size: 10px;
+      color: var(--muted);
+    }
+
+    .points-tooltip-bonus strong {
+      color: var(--gold);
     }
 
     .calendar-preview-bar {

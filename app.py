@@ -701,6 +701,29 @@ class Api:
                 return []
         return []
 
+    @staticmethod
+    def _race_display_date(race: dict) -> str:
+        telemetry = race.get("telemetry") or {}
+        started_at = str(telemetry.get("started_at", "")).strip()
+        if started_at:
+            try:
+                dt = datetime.fromisoformat(started_at)
+                return dt.strftime("%d/%m/%y - %H:%M")
+            except Exception:
+                pass
+
+        html_path = str(race.get("path", "")).strip()
+        if html_path:
+            try:
+                path = Path(html_path)
+                if path.exists():
+                    dt = datetime.fromtimestamp(path.stat().st_ctime)
+                    return dt.strftime("%d/%m/%y - %H:%M")
+            except Exception:
+                pass
+
+        return str(race.get("meta", {}).get("date", "-")).strip() or "-"
+
     def _save_telemetry_log(self, entries: list[dict]):
         TELEMETRY_LOG_FILE.write_text(
             json.dumps(entries, ensure_ascii=False, indent=2),
@@ -1493,6 +1516,26 @@ class Api:
             "speed_limit_mph": t_info["speed_limit_mph"],
         }
 
+    def delete_track_alias(self, db_track: str):
+        """Remove o vínculo manual de uma pista do .db em track_aliases."""
+        clean_db_track = (db_track or "").strip()
+        if not clean_db_track:
+            return {"error": "Pista do banco é obrigatória."}
+        if not SERIES_CALENDAR_DB.is_file():
+            return {"error": "Banco series_calendar.db não encontrado."}
+
+        try:
+            with _connect_calendar_db() as conn:
+                conn.execute(
+                    "DELETE FROM track_aliases WHERE db_track = ?",
+                    (clean_db_track,),
+                )
+                conn.commit()
+        except Exception as e:
+            return {"error": f"Erro ao remover vínculo em track_aliases: {e}"}
+
+        return {"ok": True, "db_track": clean_db_track}
+
     def create_season(
         self,
         name: str,
@@ -1637,7 +1680,7 @@ class Api:
                     "path": r.get("path", ""),
                     "source": r.get("source", "html"),
                     "track": r.get("meta", {}).get("track", "-"),
-                    "date": r.get("meta", {}).get("date", "-"),
+                    "date": self._race_display_date(r),
                     "event_id": r.get("event_id", ""),
                     "telemetry_run_id": (r.get("telemetry") or {}).get("run_id", ""),
                     "telemetry_started_at": (r.get("telemetry") or {}).get("started_at", ""),
@@ -1758,7 +1801,7 @@ class Api:
                     "filename": r.get("filename", ""),
                     "event_id": r.get("event_id", ""),
                     "track": r.get("meta", {}).get("track", "-"),
-                    "date": r.get("meta", {}).get("date", "-"),
+                    "date": self._race_display_date(r),
                     "car_number": row[num_idx].strip() if num_idx != -1 and num_idx < len(row) else "",
                     "start": row[s_idx].strip() if s_idx != -1 and s_idx < len(row) else "-",
                     "finish": row[f_idx].strip() if f_idx != -1 and f_idx < len(row) else "-",
@@ -1848,7 +1891,10 @@ class Api:
                 "error_code": "err_race_not_found",
                 "error": "Corrida não encontrada nesta temporada.",
             }
-        return race
+        return {
+            **race,
+            "display_date": self._race_display_date(race),
+        }
 
     def select_game_folder(self):
         """Abre diálogo e só aceita uma pasta que contenha 'NR2003.exe'."""
@@ -2062,4 +2108,4 @@ if __name__ == "__main__":
         easy_drag=False,
     )
     api.set_window(window)
-    webview.start(icon=str(icon_file) if icon_file.exists() else None,)
+    webview.start(icon=str(icon_file) if icon_file.exists() else None, debug=False)

@@ -272,6 +272,7 @@
       overflow: hidden;
       text-overflow: ellipsis;
       min-height: 29px;
+      text-align: center;
     }
 
     .inline-row {
@@ -330,18 +331,20 @@
 
     .next-race-banner {
       margin-left: auto;
+      margin-top: -10px;
       padding: 0 4px 4px 12px;
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      font-size: 14px;
+      font-size: 20px;
       color: var(--muted);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
       max-width: 58%;
-      cursor: pointer;
-      font-variant: small-caps;
+      cursor: pointer; 
+      font-weight: 900;
+      font-variant-caps: all-small-caps;
     }
 
     .next-race-banner span {
@@ -357,6 +360,7 @@
     .next-race-banner strong {
       color: var(--accent);
       font-size: 22px;
+      font-weight: 900;
       font-variant-caps: all-small-caps;
     }
 
@@ -692,6 +696,18 @@
       color: var(--muted);
       margin-top: -6px;
     }
+    .new_season {
+      font-size: 25px;
+      font-weight: 900;
+      font-variant-caps: all-small-caps;
+    }
+
+    .link_race {
+      font-size: 20px;
+      font-weight: 900;
+      font-variant-caps: all-small-caps;
+    }
+
     .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 
     .badge-done {
@@ -826,6 +842,7 @@
       justify-content: space-between;
       gap: 18px;
       flex-wrap: wrap;
+      font-size: x-large;
     }
 
     .season-builder-header .hint {

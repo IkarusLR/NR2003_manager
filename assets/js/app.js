@@ -618,9 +618,13 @@
       document.getElementById('lblPlayer').textContent = '-';
       document.getElementById('lblSeries').textContent = '-';
       document.getElementById('lblRoster').textContent = '-';
-      document.getElementById('sumSeasonName').textContent = '-';
       document.getElementById('sumRaceCount').textContent = '0';
-      document.getElementById('sumSeries').textContent = '-';
+      const sumPointsEl = document.getElementById('sumPointsSystem');
+      if (sumPointsEl) {
+        const psLabel = t('points_system', 'Pontuação');
+        sumPointsEl.title = psLabel;
+        sumPointsEl.textContent = `${psLabel}: -`;
+      }
       document.getElementById('sumPlayerCar').textContent = '-';
       document.getElementById('sumDrivers').textContent = '0';
 
@@ -741,8 +745,8 @@
       return list[0];
     }
 
-    function renderPointsSystemTooltip(yearRange = '') {
-      const tip = document.getElementById('pointsSystemTooltip');
+    function renderPointsSystemTooltip(yearRange = '', targetId = 'pointsSystemTooltip') {
+      const tip = document.getElementById(targetId);
       if (!tip) return;
       const sel = document.getElementById('modalPointsSystemSelect');
       const key = yearRange || sel?.value || '';
@@ -934,28 +938,18 @@
 
       const eventSel = document.getElementById('resolveEventSelect');
       eventSel.innerHTML = '';
-      const currentTrackKey = (ev.track_dir || ev.track || '').trim().toLowerCase();
-      const evDateKey = `${Number(ev.month || 0)}-${Number(ev.day || 0)}`;
-      const usedRaceNames = new Set(
+      const usedEventKeys = new Set(
         modalCalendarEvents
-          .filter(item =>
-            !item.discarded &&
-            item.id !== ev.id &&
-            `${Number(item.month || 0)}-${Number(item.day || 0)}` === evDateKey &&
-            (
-              (ev.track_dir && item.track_dir && item.track_dir.trim().toLowerCase() === ev.track_dir.trim().toLowerCase()) ||
-              item.track.trim().toLowerCase() === ev.track.trim().toLowerCase() ||
-              (currentTrackKey && (item.track_dir || item.track || '').trim().toLowerCase() === currentTrackKey)
-            )
-          )
-          .map(item => item.race.trim().toLowerCase())
+          .filter(item => !item.discarded && item.id !== ev.id)
+          .map(item => `${Number(item.month || 0)}-${Number(item.day || 0)}|${item.race.trim().toLowerCase()}`)
       );
 
       for (const item of modalCalendarEvents) {
         const opt = document.createElement('option');
         opt.value = String(item.id);
-        const isDuplicate = item.id !== ev.id && usedRaceNames.has(item.race.trim().toLowerCase());
-        opt.textContent = `${formatMonthDayByLang(item.month, item.day)} — ${item.race} (${item.track})${isDuplicate ? ' [já usado neste dia]' : ''}`;
+        const itemKey = `${Number(item.month || 0)}-${Number(item.day || 0)}|${item.race.trim().toLowerCase()}`;
+        const isDuplicate = item.id !== ev.id && usedEventKeys.has(itemKey);
+        opt.textContent = `${formatMonthDayByLang(item.month, item.day)} — ${item.race} (${item.track})${isDuplicate ? ' [já usado]' : ''}`;
         if (isDuplicate) opt.disabled = true;
         eventSel.appendChild(opt);
       }
@@ -994,30 +988,47 @@
       const selectedEventId = Number(document.getElementById('resolveEventSelect').value || ev.id);
 
       if (!selectedDir) {
+        if (ev.track_dir) {
+          const res = await window.pywebview.api.delete_track_alias(ev.track);
+          if (res && res.error) {
+            showAlert(res.error);
+            return;
+          }
+          const targetDbLow = ev.track.trim().toLowerCase();
+          for (const item of modalCalendarEvents) {
+            if (item.track.trim().toLowerCase() === targetDbLow) {
+              item.track_dir = '';
+              item.track_name = '';
+              item.track_length = '';
+              item.max_starters = '';
+              item.speed_limit_mph = '';
+              item.matched = false;
+              item.match_source = '';
+            }
+          }
+          closeResolveTrackModal();
+          renderModalCalendarCards();
+          return;
+        }
         showAlert(t('resolve_track_required', 'Selecione uma pasta de pista em \\tracks ou descarte o evento.'));
         return;
       }
 
-      // Valida se o evento escolhido já está sendo usado na mesma pista e mesmo dia
+      // Valida se a combinação [Dia/Mês - Nome do Evento] já foi usada em outra corrida ativa
       const chosenEv = modalCalendarEvents.find(e => e.id === selectedEventId);
-      const targetRaceName = (chosenEv && chosenEv.id !== ev.id ? chosenEv.race : ev.race).trim();
+      const targetEv = (chosenEv && chosenEv.id !== ev.id) ? chosenEv : ev;
+      const targetRaceName = targetEv.race.trim();
       const targetRaceLow = targetRaceName.toLowerCase();
-      const selectedDirLow = selectedDir.trim().toLowerCase();
-      const evTrackLow = ev.track.trim().toLowerCase();
-      const evDateKey = `${Number(ev.month || 0)}-${Number(ev.day || 0)}`;
+      const targetDateKey = `${Number(targetEv.month || 0)}-${Number(targetEv.day || 0)}`;
 
-      const duplicateOnSameTrack = modalCalendarEvents.find(item =>
+      const duplicateEvent = modalCalendarEvents.find(item =>
         !item.discarded &&
         item.id !== ev.id &&
-        `${Number(item.month || 0)}-${Number(item.day || 0)}` === evDateKey &&
-        item.race.trim().toLowerCase() === targetRaceLow &&
-        (
-          (item.track_dir && item.track_dir.trim().toLowerCase() === selectedDirLow) ||
-          item.track.trim().toLowerCase() === evTrackLow
-        )
+        `${Number(item.month || 0)}-${Number(item.day || 0)}` === targetDateKey &&
+        item.race.trim().toLowerCase() === targetRaceLow
       );
-      if (duplicateOnSameTrack) {
-        showAlert(`O evento "${targetRaceName}" já está atribuído a outra corrida na mesma pista neste mesmo dia (${formatMonthDayByLang(duplicateOnSameTrack.month, duplicateOnSameTrack.day)}).`);
+      if (duplicateEvent) {
+        showAlert(`O evento "${formatMonthDayByLang(targetEv.month, targetEv.day)} — ${targetRaceName}" já foi usado e não pode ser selecionado uma segunda vez.`);
         return;
       }
 
@@ -1165,6 +1176,16 @@
       updateNavButtons();
     }
 
+    async function renderSummaryPointsTooltip() {
+      const psKey = currentSeasonDetails?.points_system || '1949-2003';
+      if (!seasonBuilderMeta?.points_systems_data && window.pywebview?.api?.get_season_builder_meta) {
+        try {
+          seasonBuilderMeta = await window.pywebview.api.get_season_builder_meta();
+        } catch (e) {}
+      }
+      renderPointsSystemTooltip(psKey, 'sumPointsSystemTooltip');
+    }
+
     async function loadSeasonDetails(name) {
       const details = await window.pywebview.api.get_season_details(name);
       if (details.error || details.error_code) {
@@ -1178,9 +1199,13 @@
       document.getElementById('lblSeries').textContent = details.series_name || '-';
       document.getElementById('lblRoster').textContent = details.roster_file || '-';
 
-      document.getElementById('sumSeasonName').textContent = details.name;
       document.getElementById('sumRaceCount').textContent = details.races.length;
-      document.getElementById('sumSeries').textContent = details.series_name || '-';
+      const sumPointsEl = document.getElementById('sumPointsSystem');
+      if (sumPointsEl) {
+        const psLabel = t('points_system', 'Pontuação');
+        sumPointsEl.title = psLabel;
+        sumPointsEl.textContent = `${psLabel}: ${details.points_system || '1949-2003'}`;
+      }
 
       const raceOpts = details.races.map(r => ({
         value: r.filename,
@@ -1341,7 +1366,6 @@
             </select>
             <button onclick="openSelectedRaceFromChamp()">${t('view_result')}</button>
             <button class="danger" onclick="removeSelectedRaceFromChamp()">${t('remove')}</button>
-            <span class="cal-badge" title="${t('points_system', 'Pontuação')}">${t('points_system', 'Pontuação')}: ${escapeHtml(details.points_system || '1949-2003')}</span>
             ${timeCardsHtml}
           </div>`
         : '';
@@ -1571,6 +1595,13 @@
 
       // Cards de estatísticas (Race Stats + Duração das Sessões da Telemetria)
       const statCards = [];
+      if (session.name.toLowerCase() === 'race') {
+        statCards.push(`
+          <div class="stat-card">
+            <div class="label">${t('ran_at', 'Corrido em:')}</div>
+            <div class="value">${escapeHtml(data.display_date || data.meta?.date || '-')}</div>
+          </div>`);
+      }
       if (session.name.toLowerCase() === 'race' && Object.keys(data.race_stats).length) {
         for (const [k, v] of Object.entries(data.race_stats)) {
           const weatherKey = k.toLowerCase();
@@ -1747,7 +1778,6 @@
 
       currentSeriesData = data;
       driverNameMap = data.name_map || { by_num_and_short: {}, by_short: {}, by_num: {} };
-      document.getElementById('sumSeries').textContent = data.series_name;
       document.getElementById('sumDrivers').textContent = data.drivers.length;
 
       // Bloco da aba "Pilotos Ativos"

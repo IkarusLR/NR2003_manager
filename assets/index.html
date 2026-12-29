@@ -76,11 +76,13 @@
   </section>
 
   <div class="summary-bar">
-    <div><span data-i18n="season">Temporada</span>: <strong id="sumSeasonName">-</strong></div>
     <div><span data-i18n="imported_races">Corridas Importadas:</span> <strong id="sumRaceCount">0</strong></div>
-    <div><span data-i18n="series">Série</span>: <strong id="sumSeries">-</strong></div>
     <div><span data-i18n="player_car">Carro do Player</span>: <strong id="sumPlayerCar">-</strong></div>
     <div><span data-i18n="active_drivers_count">Pilotos Ativos (+)</span>: <strong id="sumDrivers">0</strong></div>
+    <div class="points-select-wrap" onmouseenter="renderSummaryPointsTooltip()">
+      <span class="cal-badge" id="sumPointsSystem" title="Pontuação">Pontuação: -</span>
+      <div id="sumPointsSystemTooltip" class="points-tooltip" aria-hidden="true"></div>
+    </div>
   </div>
 
   <nav class="tabs">
@@ -130,13 +132,15 @@
     <div class="modal modal-season-builder">
       <div class="season-builder-header">
         <div>
-          <h3 data-i18n="modal_new_season">Nova Temporada</h3>
+          <div class="new_season" data-i18n="modal_new_season">Nova Temporada</div>
           <div class="hint" data-i18n="modal_season_hint">Player, Série, Roster e Calendário ficam fixos para esta temporada após a criação.</div>
         </div>
         <div class="season-builder-name-wrap">
           <label for="newSeasonName" data-i18n="modal_season_name">Nome da Temporada</label>
-          <input type="text" id="newSeasonName" data-i18n-placeholder="modal_season_placeholder"
-            placeholder="Ex.: Winston Cup Series 1991" onkeydown="if(event.key==='Enter') confirmCreateSeason()" />
+          <input type="text" id="newSeasonName" readonly disabled data-i18n-placeholder="modal_season_placeholder"
+            placeholder="Ex.: Winston Cup Series 1991" style="user-select: none; -webkit-user-select: none;"
+            onmousedown="event.preventDefault()" onselectstart="return false"
+            onkeydown="if(event.key==='Enter') confirmCreateSeason()" />
         </div>
       </div>
 
@@ -205,7 +209,7 @@
 
   <div class="modal-backdrop" id="resolveTrackModal" style="z-index: 170;">
     <div class="modal" style="width: 500px;">
-      <h3 data-i18n="resolve_track_title">Vincular Pista e Evento</h3>
+      <div class="link_race" data-i18n="resolve_track_title">Vincular Pista e Evento</div>
       <div class="hint" id="resolveTrackDbInfo"></div>
 
       <div class="field">
@@ -232,7 +236,7 @@
 
   <div class="modal-backdrop" id="settingsModal">
     <div class="modal" style="width: 440px;">
-      <h3 data-i18n="settings_title">Opções</h3>
+      <div class="new_season" data-i18n="settings_title">Opções</div>
 
       <div class="field">
         <label data-i18n="settings_game_dir">Local de Instalação do Jogo (NR2003.exe)</label>

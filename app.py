@@ -3,6 +3,7 @@ import ctypes
 import io
 import json
 import re
+import sqlite3
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
@@ -29,6 +30,8 @@ SEASONS_FILE = DATA_DIR / "seasons.json"
 SETTINGS_FILE = DATA_DIR / "settings.json"
 TRANSLATE_FILE = ASSETS_DIR / "translate.json"
 POINTS_SYSTEM_FILE = ASSETS_DIR / "database" / "NASCAR_Points_System.json"
+SERIES_CALENDAR_DB = ASSETS_DIR / "database" / "series_calendar.db"
+SERIES_NAMES_FILE = ASSETS_DIR / "database" / "series_names.json"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 TELEMETRY_LOG_FILE = DATA_DIR / "telemetry_log.json"
 TELEMETRY_BRIDGE_EXE = BUNDLE_DIR / "papytelem_bridge.exe"
@@ -298,6 +301,52 @@ def calculate_race_points(standings_rows: list[dict], year_range: str = "1949-20
         r["points"] = pts
 
     return standings_rows
+
+def load_series_names_table() -> dict:
+    """Carrega a tabela de nomes oficiais por tipo de série e ano."""
+    if not SERIES_NAMES_FILE.is_file():
+        return {}
+    try:
+        data = json.loads(SERIES_NAMES_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def get_official_series_name(series_type: str, year: int) -> str:
+    """Retorna o nome oficial da série para o tipo (cup/noaps/truck) e ano informados."""
+    table = load_series_names_table()
+    entries = table.get((series_type or "").strip().lower(), [])
+    for item in entries:
+        try:
+            start_y = int(item.get("start_year", 0))
+            end_y = int(item.get("end_year", 9999))
+            if start_y <= year <= end_y:
+                return str(item.get("name", "")).strip()
+        except (TypeError, ValueError):
+            continue
+    return ""
+
+
+def _normalize_track_name(name: str) -> str:
+    cleaned = re.sub(r"[®™]", "", name or "")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip().lower()
+    return cleaned
+
+
+def _connect_calendar_db() -> sqlite3.Connection:
+    conn = sqlite3.connect(str(SERIES_CALENDAR_DB))
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS track_aliases (
+            db_track TEXT PRIMARY KEY,
+            track_dir TEXT NOT NULL
+        )
+        """
+    )
+    return conn
+
 
 def _short_key_from_parts(first_name: str, last_name: str) -> str:
     fn = first_name.strip().lower()
@@ -608,17 +657,39 @@ class Api:
         return value if isinstance(value, str) else fallback
 
     def get_initial_state(self):
-        """Retorna temporadas salvas, pasta do jogo, tema e idioma."""
+        """Retorna temporadas salvas, pasta do jogo, tema, idioma e última seleção."""
         game_data = self._scan_game_folder(self._game_dir) if self._game_dir else None
+        last_season = self._settings.get("last_season", "")
+        if last_season not in self._seasons:
+            last_season = ""
+        last_race = self._settings.get("last_race", "") if last_season else ""
+        if last_season and last_race:
+            race_exists = any(
+                r.get("filename") == last_race
+                for r in self._seasons[last_season].get("races", [])
+            )
+            if not race_exists:
+                last_race = ""
         return {
             "game": game_data,
             "seasons": [name for name in self._seasons.keys()],
+            "last_season": last_season,
+            "last_race": last_race,
             "theme": {
                 "mode": self._settings.get("theme_mode", "dark"),
-                "palette": self._settings.get("theme_palette", "graphite"),
+                "palette": self._settings.get("theme_palette", "nr2003"),
             },
             "language": self._settings.get("language", "pt-BR"),
             "translations": self._load_translations(),
+        }
+
+    def save_last_selection(self, season_name: str, race_filename: str = ""):
+        self._settings["last_season"] = (season_name or "").strip()
+        self._settings["last_race"] = (race_filename or "").strip()
+        self._save_settings_disk()
+        return {
+            "last_season": self._settings["last_season"],
+            "last_race": self._settings["last_race"],
         }
 
     def _load_telemetry_log(self) -> list[dict]:
@@ -629,6 +700,29 @@ class Api:
             except Exception:
                 return []
         return []
+
+    @staticmethod
+    def _race_display_date(race: dict) -> str:
+        telemetry = race.get("telemetry") or {}
+        started_at = str(telemetry.get("started_at", "")).strip()
+        if started_at:
+            try:
+                dt = datetime.fromisoformat(started_at)
+                return dt.strftime("%d/%m/%y - %H:%M")
+            except Exception:
+                pass
+
+        html_path = str(race.get("path", "")).strip()
+        if html_path:
+            try:
+                path = Path(html_path)
+                if path.exists():
+                    dt = datetime.fromtimestamp(path.stat().st_ctime)
+                    return dt.strftime("%d/%m/%y - %H:%M")
+            except Exception:
+                pass
+
+        return str(race.get("meta", {}).get("date", "-")).strip() or "-"
 
     def _save_telemetry_log(self, entries: list[dict]):
         TELEMETRY_LOG_FILE.write_text(
@@ -1215,7 +1309,244 @@ class Api:
 
         return {"rosters": rosters, "selected_roster": selected_roster}
 
-    def create_season(self, name: str, player_folder: str, series_folder: str, roster_file: str):
+    def _scan_game_tracks(self) -> list[dict]:
+        """Escaneia todas as pastas em \\tracks que possuem track.ini."""
+        tracks: list[dict] = []
+        if not self._game_dir:
+            return tracks
+        tracks_dir = self._game_dir / "tracks"
+        if not tracks_dir.exists():
+            return tracks
+
+        for d in sorted(tracks_dir.iterdir(), key=lambda p: p.name.lower()):
+            if not d.is_dir() or not (d / "track.ini").is_file():
+                continue
+            info = self._get_track_ini_info(d.name)
+            tracks.append({
+                "track_dir": d.name,
+                "track_name": info["track_name"] or d.name,
+                "track_length": info["track_length"],
+                "max_starters": info["max_starters"],
+                "speed_limit_mph": info["speed_limit_mph"],
+            })
+        return tracks
+
+    def get_season_builder_meta(self):
+        """Retorna tabela de nomes de série e anos disponíveis no series_calendar.db."""
+        series_names = load_series_names_table()
+        available_years: dict[str, list[int]] = {}
+
+        if SERIES_CALENDAR_DB.is_file():
+            try:
+                with _connect_calendar_db() as conn:
+                    rows = conn.execute(
+                        "SELECT DISTINCT series, year FROM races ORDER BY series ASC, year DESC"
+                    ).fetchall()
+                    for r in rows:
+                        s_type = str(r["series"]).strip().lower()
+                        available_years.setdefault(s_type, []).append(int(r["year"]))
+            except Exception:
+                pass
+
+        points_systems = []
+        points_systems_data = {}
+        if POINTS_SYSTEM_FILE.is_file():
+            try:
+                raw_ps = json.loads(POINTS_SYSTEM_FILE.read_text(encoding="utf-8"))
+                if isinstance(raw_ps, list):
+                    for item in raw_ps:
+                        yr = str(item.get("year_range", "")).strip()
+                        if yr:
+                            points_systems.append(yr)
+                            points_systems_data[yr] = {
+                                "points_by_position": item.get("points_by_position", {}),
+                                "bonus_points": item.get("bonus_points", {}),
+                            }
+            except Exception:
+                pass
+
+        return {
+            "series_types": ["cup", "noaps", "truck"],
+            "series_names": series_names,
+            "available_years": available_years,
+            "points_systems": points_systems,
+            "points_systems_data": points_systems_data,
+        }
+
+    def get_calendar_preview(self, series_type: str, year: int):
+        """Carrega os eventos do banco para (series_type, year) e tenta vincular às pastas em \\tracks."""
+        s_type = (series_type or "").strip().lower()
+        try:
+            year_int = int(year)
+        except (TypeError, ValueError):
+            year_int = 0
+
+        official_name = get_official_series_name(s_type, year_int)
+        suggested_name = f"{official_name} {year_int}".strip() if (official_name and year_int) else (f"{year_int}" if year_int else "")
+
+        installed_tracks = self._scan_game_tracks()
+        by_dir: dict[str, dict] = {t["track_dir"]: t for t in installed_tracks}
+        by_dir_lower: dict[str, dict] = {t["track_dir"].lower(): t for t in installed_tracks}
+        by_norm_name: dict[str, list[dict]] = {}
+        for t in installed_tracks:
+            norm = _normalize_track_name(t["track_name"])
+            if norm:
+                by_norm_name.setdefault(norm, []).append(t)
+
+        aliases: dict[str, str] = {}
+        db_rows = []
+        if SERIES_CALENDAR_DB.is_file() and s_type and year_int:
+            try:
+                with _connect_calendar_db() as conn:
+                    for a in conn.execute("SELECT db_track, track_dir FROM track_aliases").fetchall():
+                        aliases[str(a["db_track"]).strip().lower()] = str(a["track_dir"]).strip()
+
+                    db_rows = conn.execute(
+                        """
+                        SELECT id, year, month, day, date, series, race, track, laps
+                        FROM races
+                        WHERE LOWER(series) = ? AND year = ?
+                        ORDER BY month ASC, day ASC, id ASC
+                        """,
+                        (s_type, year_int),
+                    ).fetchall()
+            except Exception as e:
+                return {"error": f"Erro ao ler series_calendar.db: {e}"}
+
+        def _pick_best_track(candidates: list[dict]) -> dict:
+            # Prefere a pasta base (sem sufixo _night) e depois nome mais curto
+            return sorted(
+                candidates,
+                key=lambda x: (1 if x["track_dir"].lower().endswith("_night") else 0, len(x["track_dir"]), x["track_dir"].lower()),
+            )[0]
+
+        events = []
+        for row in db_rows:
+            db_track = str(row["track"]).strip()
+            db_track_low = db_track.lower()
+            norm_db_track = _normalize_track_name(db_track)
+
+            matched_track = None
+            match_source = ""
+
+            # 1) Alias salvo pelo usuário em track_aliases
+            alias_dir = aliases.get(db_track_low, "")
+            if alias_dir:
+                if alias_dir in by_dir:
+                    matched_track = by_dir[alias_dir]
+                    match_source = "alias"
+                elif alias_dir.lower() in by_dir_lower:
+                    matched_track = by_dir_lower[alias_dir.lower()]
+                    match_source = "alias"
+
+            # 2) Correspondência exata (normalizada) com track_name do track.ini
+            if not matched_track and norm_db_track in by_norm_name:
+                matched_track = _pick_best_track(by_norm_name[norm_db_track])
+                match_source = "track_name"
+
+            # 3) Correspondência exata com o nome da pasta
+            if not matched_track:
+                slug = re.sub(r"[^a-z0-9]+", "_", norm_db_track).strip("_")
+                if norm_db_track in by_dir_lower:
+                    matched_track = by_dir_lower[norm_db_track]
+                    match_source = "track_dir"
+                elif slug and slug in by_dir_lower:
+                    matched_track = by_dir_lower[slug]
+                    match_source = "track_dir"
+
+            events.append({
+                "id": int(row["id"]),
+                "year": int(row["year"]),
+                "month": int(row["month"]),
+                "day": int(row["day"]),
+                "date": str(row["date"]),
+                "series": str(row["series"]),
+                "race": str(row["race"]).strip(),
+                "track": db_track,
+                "laps": int(row["laps"]),
+                "track_dir": matched_track["track_dir"] if matched_track else "",
+                "track_name": matched_track["track_name"] if matched_track else "",
+                "track_length": matched_track["track_length"] if matched_track else "",
+                "max_starters": matched_track["max_starters"] if matched_track else "",
+                "speed_limit_mph": matched_track["speed_limit_mph"] if matched_track else "",
+                "matched": bool(matched_track),
+                "match_source": match_source,
+            })
+
+        return {
+            "series_type": s_type,
+            "year": year_int,
+            "official_series_name": official_name,
+            "suggested_name": suggested_name,
+            "events": events,
+            "installed_tracks": installed_tracks,
+        }
+
+    def save_track_alias(self, db_track: str, track_dir: str):
+        """Grava o vínculo manual entre uma pista do .db e uma pasta em \\tracks."""
+        clean_db_track = (db_track or "").strip()
+        clean_dir = (track_dir or "").strip()
+        if not clean_db_track or not clean_dir:
+            return {"error": "Pista do banco e pasta do jogo são obrigatórias."}
+        if not SERIES_CALENDAR_DB.is_file():
+            return {"error": "Banco series_calendar.db não encontrado."}
+
+        try:
+            with _connect_calendar_db() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO track_aliases (db_track, track_dir)
+                    VALUES (?, ?)
+                    ON CONFLICT(db_track) DO UPDATE SET track_dir = excluded.track_dir
+                    """,
+                    (clean_db_track, clean_dir),
+                )
+                conn.commit()
+        except Exception as e:
+            return {"error": f"Erro ao salvar vínculo em track_aliases: {e}"}
+
+        t_info = self._get_track_ini_info(clean_dir)
+        return {
+            "ok": True,
+            "db_track": clean_db_track,
+            "track_dir": clean_dir,
+            "track_name": t_info["track_name"] or clean_dir,
+            "track_length": t_info["track_length"],
+            "max_starters": t_info["max_starters"],
+            "speed_limit_mph": t_info["speed_limit_mph"],
+        }
+
+    def delete_track_alias(self, db_track: str):
+        """Remove o vínculo manual de uma pista do .db em track_aliases."""
+        clean_db_track = (db_track or "").strip()
+        if not clean_db_track:
+            return {"error": "Pista do banco é obrigatória."}
+        if not SERIES_CALENDAR_DB.is_file():
+            return {"error": "Banco series_calendar.db não encontrado."}
+
+        try:
+            with _connect_calendar_db() as conn:
+                conn.execute(
+                    "DELETE FROM track_aliases WHERE db_track = ?",
+                    (clean_db_track,),
+                )
+                conn.commit()
+        except Exception as e:
+            return {"error": f"Erro ao remover vínculo em track_aliases: {e}"}
+
+        return {"ok": True, "db_track": clean_db_track}
+
+    def create_season(
+        self,
+        name: str,
+        player_folder: str,
+        series_folder: str,
+        roster_file: str,
+        year: int = 0,
+        series_type: str = "",
+        calendar: list | None = None,
+        points_system: str = "",
+    ):
         clean = (name or "").strip()
         if not self._game_dir:
             return {"error_code": "err_no_game_dir", "error": "Selecione a pasta do jogo antes de criar uma temporada."}
@@ -1243,12 +1574,52 @@ class Api:
                 "error": "Selecione um roster (.lst) para a temporada.",
             }
 
+        # Ordena estritamente por mês, dia e id do banco
+        raw_calendar = calendar if isinstance(calendar, list) else []
+        ordered_raw = sorted(
+            raw_calendar,
+            key=lambda ev: (
+                int(ev.get("month", 0) or 0),
+                int(ev.get("day", 0) or 0),
+                int(ev.get("id", ev.get("db_id", 0)) or 0),
+            ),
+        )
+
+        normalized_calendar = []
+        for idx, ev in enumerate(ordered_raw, start=1):
+            t_dir = str(ev.get("track_dir", "")).strip()
+            t_info = self._get_track_ini_info(t_dir) if t_dir else {}
+            normalized_calendar.append({
+                "event": f"Event{idx}",
+                "db_id": int(ev.get("id", ev.get("db_id", 0)) or 0),
+                "day": str(ev.get("day", "")).strip(),
+                "month": str(ev.get("month", "")).strip(),
+                "date": str(ev.get("date", "")).strip(),
+                "name": str(ev.get("name") or ev.get("race", "")).strip(),
+                "laps": str(ev.get("laps", "")).strip(),
+                "track_dir": t_dir,
+                "db_track": str(ev.get("db_track") or ev.get("track", "")).strip(),
+                "track_name": str(t_info.get("track_name") or ev.get("track_name") or ev.get("track", "")).strip(),
+                "track_length": t_info.get("track_length", "") or str(ev.get("track_length", "")),
+                "max_starters": t_info.get("max_starters", "") or str(ev.get("max_starters", "")),
+                "speed_limit_mph": t_info.get("speed_limit_mph", "") or str(ev.get("speed_limit_mph", "")),
+            })
+
+        try:
+            year_int = int(year or 0)
+        except (TypeError, ValueError):
+            year_int = 0
+
         self._seasons[clean] = {
             "player_folder": player_folder,
             "player_name": self._get_player_display_name(player_folder),
             "series_folder": series_folder,
             "series_name": self._get_series_display_name(series_folder),
             "roster_file": roster_file,
+            "year": year_int,
+            "series_type": (series_type or "").strip().lower(),
+            "points_system": (points_system or "").strip() or "1949-2003",
+            "calendar": normalized_calendar,
             "races": [],
         }
         self._save_seasons_disk()
@@ -1299,12 +1670,26 @@ class Api:
             "series_folder": series_folder,
             "series_name": s.get("series_name") or self._get_series_display_name(series_folder),
             "roster_file": s.get("roster_file", ""),
+            "year": s.get("year", 0),
+            "series_type": s.get("series_type", ""),
+            "points_system": s.get("points_system", "1949-2003"),
+            "calendar": s.get("calendar", []),
             "races": [
                 {
                     "filename": r["filename"],
+                    "path": r.get("path", ""),
+                    "source": r.get("source", "html"),
                     "track": r.get("meta", {}).get("track", "-"),
-                    "date": r.get("meta", {}).get("date", "-"),
+                    "date": self._race_display_date(r),
                     "event_id": r.get("event_id", ""),
+                    "telemetry_run_id": (r.get("telemetry") or {}).get("run_id", ""),
+                    "telemetry_started_at": (r.get("telemetry") or {}).get("started_at", ""),
+                    "telemetry_seconds": (r.get("telemetry") or {}).get("total_game_seconds", 0),
+                    "telemetry_sessions": list(dict.fromkeys(
+                        ts.get("session_type", "")
+                        for ts in ((r.get("telemetry") or {}).get("sessions") or [])
+                        if ts.get("session_type")
+                    )),
                 }
                 for r in races
             ],
@@ -1416,7 +1801,7 @@ class Api:
                     "filename": r.get("filename", ""),
                     "event_id": r.get("event_id", ""),
                     "track": r.get("meta", {}).get("track", "-"),
-                    "date": r.get("meta", {}).get("date", "-"),
+                    "date": self._race_display_date(r),
                     "car_number": row[num_idx].strip() if num_idx != -1 and num_idx < len(row) else "",
                     "start": row[s_idx].strip() if s_idx != -1 and s_idx < len(row) else "-",
                     "finish": row[f_idx].strip() if f_idx != -1 and f_idx < len(row) else "-",
@@ -1506,7 +1891,10 @@ class Api:
                 "error_code": "err_race_not_found",
                 "error": "Corrida não encontrada nesta temporada.",
             }
-        return race
+        return {
+            **race,
+            "display_date": self._race_display_date(race),
+        }
 
     def select_game_folder(self):
         """Abre diálogo e só aceita uma pasta que contenha 'NR2003.exe'."""
@@ -1584,7 +1972,7 @@ class Api:
             "car_info": car_info,
         }
 
-    def load_series_data(self, series_folder: str, roster_override: str = ""):
+    def load_series_data(self, series_folder: str, roster_override: str = "", season_name: str = ""):
         if not self._game_dir or not series_folder:
             return {
                 "error_code": "err_game_series_not_defined",
@@ -1593,7 +1981,6 @@ class Api:
 
         s_dir = self._game_dir / "series" / series_folder
         def_path = s_dir / "series.def"
-        season_path = s_dir / "2003season.ini"
         cars_dir = s_dir / "cars"
 
         series_name = series_folder
@@ -1601,37 +1988,43 @@ class Api:
             def_ini = read_nr2003_ini(def_path)
             series_name = def_ini.get("Series", {}).get("given_name", series_folder)
 
-        season_info = {"name": "", "year": "", "numEvents": ""}
+        season_info = {"name": "", "year": "", "numEvents": "0"}
         tracks = []
-        if season_path.exists():
-            s_ini = read_nr2003_ini(season_path)
-            sec_season = s_ini.get("Season", {})
+
+        if season_name and season_name in self._seasons:
+            season_obj = self._seasons[season_name]
+            saved_calendar = season_obj.get("calendar") or []
             season_info = {
-                "name": sec_season.get("name", ""),
-                "year": sec_season.get("year", ""),
-                "numEvents": sec_season.get("numEvents", ""),
+                "name": season_name,
+                "year": str(season_obj.get("year") or ""),
+                "numEvents": str(len(saved_calendar)),
             }
 
-            event_keys = [
-                k for k in s_ini.keys() if re.match(r"^Event\s*\d+$", k, re.IGNORECASE)
-            ]
-            event_keys.sort(key=lambda x: int(re.findall(r"\d+", x)[0]))
-
-            for ek in event_keys:
-                ev = s_ini[ek]
-                t_dir = ev.get("trackDirectory", "")
-                t_info = self._get_track_ini_info(t_dir)
+            ordered = sorted(
+                saved_calendar,
+                key=lambda ev: (
+                    int(ev.get("month", 0) or 0),
+                    int(ev.get("day", 0) or 0),
+                    int(ev.get("db_id", 0) or 0),
+                ),
+            )
+            for idx, ev in enumerate(ordered, start=1):
+                t_dir = ev.get("track_dir", "")
+                t_info = self._get_track_ini_info(t_dir) if t_dir else {}
                 tracks.append({
-                    "event": ek,
-                    "day": ev.get("day", ""),
-                    "month": ev.get("month", ""),
+                    "event": ev.get("event") or f"Event{idx}",
+                    "db_id": ev.get("db_id", 0),
+                    "day": str(ev.get("day", "")),
+                    "month": str(ev.get("month", "")),
+                    "date": str(ev.get("date", "")),
                     "name": ev.get("name", ""),
-                    "laps": ev.get("numberOfLaps", ""),
+                    "laps": str(ev.get("laps", "")),
                     "track_dir": t_dir,
-                    "track_name": t_info["track_name"],
-                    "track_length": t_info["track_length"],
-                    "max_starters": t_info["max_starters"],
-                    "speed_limit_mph": t_info["speed_limit_mph"],
+                    "db_track": ev.get("db_track", ""),
+                    "track_name": t_info.get("track_name") or ev.get("track_name") or ev.get("db_track", ""),
+                    "track_length": t_info.get("track_length") or ev.get("track_length", ""),
+                    "max_starters": t_info.get("max_starters") or ev.get("max_starters", ""),
+                    "speed_limit_mph": t_info.get("speed_limit_mph") or ev.get("speed_limit_mph", ""),
                 })
 
         lst_files = []
@@ -1715,4 +2108,4 @@ if __name__ == "__main__":
         easy_drag=False,
     )
     api.set_window(window)
-    webview.start(icon=str(icon_file) if icon_file.exists() else None,)
+    webview.start(icon=str(icon_file) if icon_file.exists() else None, debug=False)

@@ -1,0 +1,26 @@
+{
+  "cup": [
+    { "start_year": 1949, "end_year": 1949, "name": "Strictly Stock Series" },
+    { "start_year": 1950, "end_year": 1970, "name": "Grand National Series" },
+    { "start_year": 1971, "end_year": 2003, "name": "Winston Cup Series" },
+    { "start_year": 2004, "end_year": 2007, "name": "Nextel Cup Series" },
+    { "start_year": 2008, "end_year": 2016, "name": "Sprint Cup Series" },
+    { "start_year": 2017, "end_year": 2019, "name": "Monster Energy Series" },
+    { "start_year": 2020, "end_year": 2099, "name": "NASCAR Cup Series" }
+  ],
+  "noaps": [
+    { "start_year": 1982, "end_year": 2007, "name": "Bush Grand National Series" },
+    { "start_year": 2008, "end_year": 2015, "name": "National Series" },
+    { "start_year": 2016, "end_year": 2025, "name": "Xfinity Series" },
+    { "start_year": 2026, "end_year": 2099, "name": "O'Reilly Auto Parts Series" }
+  ],
+  "truck": [
+    { "start_year": 1995, "end_year": 1995, "name": "Crafsman Super Truck Series" },
+    { "start_year": 1996, "end_year": 2008, "name": "Crafsman Truck Series" },
+    { "start_year": 2009, "end_year": 2018, "name": "Camping World Truck Series" },
+    { "start_year": 2019, "end_year": 2019, "name": "Gander Outdoors Truck Series" },
+    { "start_year": 2020, "end_year": 2022, "name": "Gander RV & Outdoors Series" },
+    { "start_year": 2023, "end_year": 2026, "name": "Crafsman Truck Series" },
+    { "start_year": 2027, "end_year": 2099, "name": "FedEx Freight Truck Series" }
+  ]
+}

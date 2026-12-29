@@ -657,17 +657,39 @@ class Api:
         return value if isinstance(value, str) else fallback
 
     def get_initial_state(self):
-        """Retorna temporadas salvas, pasta do jogo, tema e idioma."""
+        """Retorna temporadas salvas, pasta do jogo, tema, idioma e última seleção."""
         game_data = self._scan_game_folder(self._game_dir) if self._game_dir else None
+        last_season = self._settings.get("last_season", "")
+        if last_season not in self._seasons:
+            last_season = ""
+        last_race = self._settings.get("last_race", "") if last_season else ""
+        if last_season and last_race:
+            race_exists = any(
+                r.get("filename") == last_race
+                for r in self._seasons[last_season].get("races", [])
+            )
+            if not race_exists:
+                last_race = ""
         return {
             "game": game_data,
             "seasons": [name for name in self._seasons.keys()],
+            "last_season": last_season,
+            "last_race": last_race,
             "theme": {
                 "mode": self._settings.get("theme_mode", "dark"),
                 "palette": self._settings.get("theme_palette", "graphite"),
             },
             "language": self._settings.get("language", "pt-BR"),
             "translations": self._load_translations(),
+        }
+
+    def save_last_selection(self, season_name: str, race_filename: str = ""):
+        self._settings["last_season"] = (season_name or "").strip()
+        self._settings["last_race"] = (race_filename or "").strip()
+        self._save_settings_disk()
+        return {
+            "last_season": self._settings["last_season"],
+            "last_race": self._settings["last_race"],
         }
 
     def _load_telemetry_log(self) -> list[dict]:
@@ -1590,9 +1612,19 @@ class Api:
             "races": [
                 {
                     "filename": r["filename"],
+                    "path": r.get("path", ""),
+                    "source": r.get("source", "html"),
                     "track": r.get("meta", {}).get("track", "-"),
                     "date": r.get("meta", {}).get("date", "-"),
                     "event_id": r.get("event_id", ""),
+                    "telemetry_run_id": (r.get("telemetry") or {}).get("run_id", ""),
+                    "telemetry_started_at": (r.get("telemetry") or {}).get("started_at", ""),
+                    "telemetry_seconds": (r.get("telemetry") or {}).get("total_game_seconds", 0),
+                    "telemetry_sessions": list(dict.fromkeys(
+                        ts.get("session_type", "")
+                        for ts in ((r.get("telemetry") or {}).get("sessions") or [])
+                        if ts.get("session_type")
+                    )),
                 }
                 for r in races
             ],

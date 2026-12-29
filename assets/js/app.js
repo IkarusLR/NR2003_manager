@@ -62,7 +62,7 @@
         const opt = document.createElement('option');
         opt.value = ev.event;
         const doneTag = done ? ` [${t('status_completed', 'Corrido')}]` : '';
-        opt.textContent = `${ev.day}/${ev.month} — ${ev.name} (${ev.track_name || ev.track_dir})${doneTag}`;
+        opt.textContent = `${formatMonthDayByLang(ev.month, ev.day)} — ${ev.name} (${ev.track_name || ev.track_dir})${doneTag}`;
         sel.appendChild(opt);
       }
 
@@ -149,7 +149,8 @@
       }
       if (btn) {
         btn.disabled = true;
-        btn.textContent = t('game_running', '● Jogo em execução...');
+        btn.classList.add('is-running');
+        btn.title = t('game_running', '● Jogo em execução...');
       }
       const poll = setInterval(async () => {
         const st = await window.pywebview.api.get_game_status();
@@ -157,7 +158,8 @@
           clearInterval(poll);
           if (btn) {
             btn.disabled = false;
-            btn.textContent = t('launch_game', '▶ Jogar NR2003');
+            btn.classList.remove('is-running');
+            btn.title = t('launch_game', '▶ Jogar NR2003');
           }
           // Importa automaticamente a corrida recém-gravada e abre o modal de evento
           await checkPendingTelemetryAndImport();
@@ -234,6 +236,83 @@
       return allTranslations[currentLang] || allTranslations['pt-BR'] || {};
     }
 
+    // Formatação de datas conforme idioma:
+    // pt-BR, es-ES, fr-FR, hi-IN, ar -> DD/MM/AA (sem ano: DD/MM)
+    // en-US, zh-CN                   -> YY/MM/DD (sem ano: MM/DD)
+    function usesYearMonthDay() {
+      return currentLang === 'en-US' || currentLang === 'zh-CN';
+    }
+
+    function formatMonthDayByLang(month, day) {
+      const m = String(month ?? '').trim();
+      const d = String(day ?? '').trim();
+      if (!m || !d) return '-';
+      const mm = m.padStart(2, '0');
+      const dd = d.padStart(2, '0');
+      return usesYearMonthDay() ? `${mm}/${dd}` : `${dd}/${mm}`;
+    }
+
+    function formatDateByLang(dateStr) {
+      const raw = String(dateStr ?? '').trim();
+      if (!raw || raw === '-') return '-';
+
+      let yy = '', mm = '', dd = '';
+      // Formato ISO do banco: YYYY-MM-DD
+      let match = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+      if (match) {
+        yy = match[1].slice(-2);
+        mm = match[2].padStart(2, '0');
+        dd = match[3].padStart(2, '0');
+      } else {
+        // Formato do HTML/telemetria do NR2003: MM/DD/YY ou MM/DD/YYYY
+        match = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+        if (match) {
+          mm = match[1].padStart(2, '0');
+          dd = match[2].padStart(2, '0');
+          yy = match[3].slice(-2);
+        } else {
+          return raw;
+        }
+      }
+
+      return usesYearMonthDay() ? `${yy}/${mm}/${dd}` : `${dd}/${mm}/${yy}`;
+    }
+
+    function updateNextRaceBanner() {
+      const el = document.getElementById('nextRaceBanner');
+      if (!el) return;
+
+      const tracks = currentSeriesData?.tracks || [];
+      if (!currentSeasonName || !tracks.length) {
+        el.style.display = 'none';
+        el.innerHTML = '';
+        return;
+      }
+
+      const completedSet = new Set(
+        (currentSeasonDetails?.races || [])
+          .map(r => r.event_id)
+          .filter(Boolean)
+      );
+
+      const nextEv = tracks.find(ev => !completedSet.has(ev.event));
+      el.style.display = 'inline-flex';
+      el.onclick = () => switchTab('tracks');
+
+      if (!nextEv) {
+        el.innerHTML = `<strong>${escapeHtml(t('season_completed', 'Temporada concluída'))}</strong>`;
+        return;
+      }
+
+      const trackName = nextEv.db_track || nextEv.track_name || nextEv.track_dir || '-';
+      const eventName = nextEv.name || '-';
+      const dateLabel = formatMonthDayByLang(nextEv.month, nextEv.day);
+      const prefix = t('next_race_label', 'Próxima Corrida');
+
+      el.innerHTML = `${escapeHtml(prefix)}: <strong>${escapeHtml(trackName)}</strong> - ${escapeHtml(eventName)} - ${escapeHtml(dateLabel)}`;
+      el.title = `${prefix}: ${trackName} - ${eventName} - ${dateLabel}`;
+    }
+
     function t(key, fallback = '') {
       const d = dict();
       return d[key] !== undefined ? d[key] : (fallback || key);
@@ -306,6 +385,10 @@
 
       // Atualiza também os textos gerados dinamicamente nas tabelas
       if (typeof rerenderLoadedViews === 'function') rerenderLoadedViews(true);
+      if (typeof renderModalCalendarCards === 'function' && document.getElementById('seasonModal')?.classList.contains('open')) {
+        renderModalCalendarCards();
+      }
+      updateNextRaceBanner();
       if (!currentSeasonName) clearSeasonDisplay();
     }
 
@@ -326,6 +409,7 @@
       { id: 'sunset',    label: 'Sunset',    color: '#f0954a' },
       { id: 'rose',      label: 'Rose',      color: '#e06c95' },
       { id: 'parchment', label: 'Parchment', color: '#c79a55' },
+      { id: 'nr2003',    label: 'NR2003',    color: '#1c85c7' },
     ];
 
     let currentTheme = { mode: 'dark', palette: 'graphite' };
@@ -438,7 +522,7 @@
         currentGameData = state.game;
         setText('settingsGamePath', state.game.game_dir);
       }
-      await refreshSeasons();
+      await refreshSeasons(state.last_season || '', state.last_race || '');
     });
 
     function switchTab(name) {
@@ -554,6 +638,7 @@
 
       document.getElementById('tracksContainer').className = 'empty';
       document.getElementById('tracksContainer').innerHTML = t('empty_tracks');
+      updateNextRaceBanner();
       updateNavButtons();
     }
 
@@ -561,6 +646,23 @@
     let modalCalendarEvents = [];
     let modalInstalledTracks = [];
     let editingCalendarDbId = null;
+    const trackLogoCache = new Map();
+    let calendarDetailFilename = '';
+
+    async function fetchTrackLogoCached(trackDir) {
+      if (!trackDir) return '';
+      if (trackLogoCache.has(trackDir)) return trackLogoCache.get(trackDir);
+      try {
+        const logo = await window.pywebview.api.get_track_logo(trackDir);
+        if (logo) {
+          trackLogoCache.set(trackDir, logo);
+          return logo;
+        }
+      } catch (error) {
+        console.error('Erro ao carregar logo da pista:', error);
+      }
+      return '';
+    }
 
     function escapeHtml(text) {
       return String(text ?? '')
@@ -726,8 +828,7 @@
             <div class="cal-card-folder">${folderLabel}</div>
             <div class="cal-card-event">${escapeHtml(ev.race)}</div>
             <div class="cal-card-badges">
-              <span class="cal-badge">${escapeHtml(ev.date)}</span>
-              <span class="cal-badge">${t('cal_day_badge', 'Dia')} ${ev.day}</span>
+              <span class="cal-badge">${escapeHtml(formatDateByLang(ev.date))}</span>
               <span class="cal-badge">${ev.laps} ${t('cal_laps_badge', 'voltas')}</span>
               ${statusBadge}
             </div>
@@ -742,7 +843,7 @@
       editingCalendarDbId = dbId;
       const infoEl = document.getElementById('resolveTrackDbInfo');
       if (infoEl) {
-        infoEl.textContent = `${ev.track} — ${ev.race} (${ev.date}, ${ev.laps} ${t('cal_laps_badge', 'voltas')})`;
+        infoEl.textContent = `${ev.track} — ${ev.race} (${formatDateByLang(ev.date)}, ${ev.laps} ${t('cal_laps_badge', 'voltas')})`;
       }
 
       const trackSel = document.getElementById('resolveTrackDirSelect');
@@ -762,7 +863,7 @@
       for (const item of modalCalendarEvents) {
         const opt = document.createElement('option');
         opt.value = String(item.id);
-        opt.textContent = `${item.day}/${item.month} — ${item.race} (${item.track})`;
+        opt.textContent = `${formatMonthDayByLang(item.month, item.day)} — ${item.race} (${item.track})`;
         eventSel.appendChild(opt);
       }
       eventSel.value = String(ev.id);
@@ -854,15 +955,23 @@
       document.getElementById('seasonModal').classList.remove('open');
     }
 
-    async function refreshSeasons(selectName = '') {
+    async function refreshSeasons(selectName = '', selectRace = '') {
       const state = await window.pywebview.api.get_seasons_state();
       fillSelect('seasonSelect', state.seasons, true, t('none'));
 
-      const target = selectName || (state.seasons.length ? state.seasons[0] : '');
+      const target = (selectName && state.seasons.includes(selectName))
+        ? selectName
+        : (state.seasons.length ? state.seasons[0] : '');
       if (target) {
         document.getElementById('seasonSelect').value = target;
         currentSeasonName = target;
         await loadSeasonDetails(target);
+
+        const raceSel = document.getElementById('importedRaceSelect');
+        if (selectRace && raceSel && [...raceSel.options].some(o => o.value === selectRace)) {
+          raceSel.value = selectRace;
+          await onImportedRaceSelect();
+        }
       } else {
         clearSeasonDisplay();
       }
@@ -906,6 +1015,7 @@
       if (!confirm(tf('delete_season_confirm', { season: currentSeasonName }))) return;
       await window.pywebview.api.delete_season(currentSeasonName);
       await refreshSeasons();
+      await window.pywebview.api.save_last_selection(currentSeasonName || '', '');
     }
 
     async function onSeasonChange() {
@@ -914,6 +1024,7 @@
       currentSessionIndex = 0;
       if (!name) {
         clearSeasonDisplay();
+        await window.pywebview.api.save_last_selection('', '');
         return;
       }
       currentSeasonName = name;
@@ -922,6 +1033,7 @@
       resultsContainer.className = 'empty';
       resultsContainer.innerHTML = t('empty_results_select');
       await loadSeasonDetails(name);
+      await window.pywebview.api.save_last_selection(name, '');
       updateNavButtons();
     }
 
@@ -1094,7 +1206,7 @@
             <select id="champRaceSelect" onchange="onChampRaceSelect()">
               <option value=""${selectedRace === '' ? ' selected' : ''}>${t('none')}</option>
               ${details.races.map(r => {
-                const label = `${r.track !== '-' ? r.track : r.filename} (${r.date})`;
+                const label = `${r.track !== '-' ? r.track : r.filename} (${formatDateByLang(r.date)})`;
                 const sel = r.filename === selectedRace ? ' selected' : '';
                 return `<option value="${r.filename.replace(/"/g, '&quot;')}"${sel}>${label}</option>`;
               }).join('')}
@@ -1190,7 +1302,7 @@
         const rows = res.races.map(r => {
           const ev = tracks.find(tr => r.event_id && tr.event === r.event_id);
           const eventName = ev ? ev.name : (r.track || r.filename);
-          const eventDate = ev ? `${ev.day}/${ev.month}` : (r.date || '-');
+          const eventDate = ev ? formatMonthDayByLang(ev.month, ev.day) : formatDateByLang(r.date);
           const trackName = (ev && ev.track_name)
             ? ev.track_name
             : (r.track && r.track !== '-' ? r.track : '');
@@ -1262,6 +1374,9 @@
       if (!filename || !currentSeasonName) {
         cont.className = 'empty';
         cont.innerHTML = t('empty_results_select');
+        if (currentSeasonName) {
+          window.pywebview.api.save_last_selection(currentSeasonName, '');
+        }
         updateNavButtons();
         return;
       }
@@ -1274,6 +1389,7 @@
         return;
       }
 
+      await window.pywebview.api.save_last_selection(currentSeasonName, filename);
       loadedRaceData = data;
       const raceIdx = data.sessions.findIndex(s => s.name.toLowerCase() === 'race');
       renderRaceSession(raceIdx !== -1 ? raceIdx : 0);
@@ -1302,7 +1418,7 @@
         </button>`).join('');
         
       const metaTrack = data.meta.track || '-';
-      const metaDate = data.meta.date || '-';
+      const metaDate = formatDateByLang(data.meta.date);
       const weatherText = session.weather ? ` ${session.weather}` : '';
 
       const linkedEvent = (currentSeriesData?.tracks || []).find(
@@ -1550,75 +1666,132 @@
         tCont.innerHTML = t('empty_tracks_none');
       } else {
         tCont.className = '';
-        const completedSet = new Set(
-          (currentSeasonDetails?.races || [])
-            .map(r => r.event_id)
-            .filter(Boolean)
-        );
-        const rows = data.tracks.map((tr, i) => {
-          const isDone = completedSet.has(tr.event);
-          const statusHtml = isDone
-            ? `<span class="badge-done">✓ ${t('status_completed', 'Corrido')}</span>`
-            : `<span class="badge-pending">${t('status_pending', 'Pendente')}</span>`;
-          const trackTitle = tr.track_name || tr.track_dir || '-';
-          const trackDirBadge = tr.track_dir
-            ? `<div class="track-meta"><span class="track-badge">${tr.track_dir}</span></div>`
-            : '';
-          const metaBadges = [];
-          if (tr.track_length) metaBadges.push(`<span class="track-badge">${tr.track_length}</span>`);
-          if (tr.max_starters) metaBadges.push(`<span class="track-badge">${tr.max_starters} ${t('track_cars', 'Carros')}</span>`);
-          if (tr.speed_limit_mph) metaBadges.push(`<span class="track-badge">${tr.speed_limit_mph} MPH</span>`);
+        const racesByEvent = new Map();
+        for (const r of (currentSeasonDetails?.races || [])) {
+          if (r.event_id) racesByEvent.set(r.event_id, r);
+        }
 
-          const metaHtml = metaBadges.length
-            ? `<div class="track-meta">${metaBadges.join('')}</div>`
+        const cards = data.tracks.map((tr, i) => {
+          const linkedRace = racesByEvent.get(tr.event);
+          const isDone = Boolean(linkedRace);
+          const cardCls = isDone ? 'cal-card completed' : 'cal-card pending';
+
+          const trackTitle = tr.db_track || tr.track_name || tr.track_dir || '-';
+          const monthDay = formatMonthDayByLang(tr.month, tr.day);
+          const logoHtml = tr.track_dir
+            ? `<div class="cal-card-logo-wrap"><img id="eventTrackLogo-${i}" class="cal-card-logo" alt=""></div>`
             : '';
-          
+
+          const metaBadges = [];
+          if (tr.track_length) metaBadges.push(`<span class="cal-badge">${escapeHtml(tr.track_length)}</span>`);
+          if (tr.max_starters) metaBadges.push(`<span class="cal-badge">${escapeHtml(tr.max_starters)} ${t('track_cars', 'Carros')}</span>`);
+          if (tr.speed_limit_mph) metaBadges.push(`<span class="cal-badge">${escapeHtml(tr.speed_limit_mph)} MPH</span>`);
+
           return `
-            <tr class="${isDone ? 'highlight-player' : ''}">
-              <td class="text-left">${i + 1}</td>
-              <td>${tr.day}/${tr.month}</td>
-              <td class="text-left">
-                <div class="event-name">
-                  <strong>${tr.name}</strong>
-                </div>
-                ${metaHtml}
-              </td>
-              <td class="text-center"><img id="eventTrackLogo-${i}" class="event-track-logo" alt=""></td>
-              <td>${tr.laps}</td>
-              <td class="text-left">${trackTitle}${trackDirBadge}</td>
-              <td>${statusHtml}</td>
-            </tr>`;
+            <div class="${cardCls}" onclick="openCalendarEventDetail('${escapeHtml(tr.event)}')">
+              <div class="cal-card-top">
+                <div class="cal-card-track">${escapeHtml(trackTitle)}</div>
+                <span class="cal-card-index">#${i + 1}</span>
+              </div>
+              ${logoHtml}
+              <div class="cal-card-event-row">
+                <div class="cal-card-event">${escapeHtml(tr.name)}</div>
+                <span class="cal-card-event-date">${monthDay}</span>
+              </div>
+              <div class="cal-card-badges">
+                <span class="cal-badge">${escapeHtml(tr.laps)} ${t('cal_laps_badge', 'voltas')}</span>
+                ${metaBadges.join('')}
+              </div>
+            </div>`;
         }).join('');
 
-        tCont.innerHTML = `
-          <table>
-            <thead>
-              <tr>
-                <th class="text-left">${t('col_num')}</th>
-                <th>${t('col_date')}</th>
-                <th class="text-left">${t('col_event')}</th>
-                <th>${t('col_track_logo', 'LOGO')}</th>
-                <th>${t('col_laps')}</th>
-                <th class="text-left">${t('col_track_dir')}</th>
-                <th>${t('col_status', 'STATUS')}</th>
-              </tr>
-            </thead>
-            <tbody>${rows}</tbody>
-          </table>`;
+        tCont.innerHTML = `<div class="calendar-tab-grid">${cards}</div>`;
 
         data.tracks.forEach(async (tr, i) => {
           if (!tr.track_dir) return;
-          try {
-            const logo = await window.pywebview.api.get_track_logo(tr.track_dir);
-            if (logo) {
-              const img = document.getElementById(`eventTrackLogo-${i}`);
-              if (img) img.src = logo;
-            }
-          } catch (error) {
-            console.error('Erro ao carregar logo da pista:', error);
+          const logo = await fetchTrackLogoCached(tr.track_dir);
+          if (logo) {
+            const img = document.getElementById(`eventTrackLogo-${i}`);
+            if (img) img.src = logo;
           }
         });
       }
 
+      updateNextRaceBanner();
       if (refreshDependentViews) rerenderLoadedViews();
+    }
+
+    function openCalendarEventDetail(eventId) {
+      const tr = (currentSeriesData?.tracks || []).find(ev => ev.event === eventId);
+      if (!tr) return;
+
+      const linkedRace = (currentSeasonDetails?.races || []).find(r => r.event_id === eventId) || null;
+      const titleEl = document.getElementById('calDetailTitle');
+      const subEl = document.getElementById('calDetailSubtitle');
+      const statusEl = document.getElementById('calDetailStatusBadge');
+      const bodyEl = document.getElementById('calDetailBody');
+      const viewBtn = document.getElementById('btnCalDetailViewResult');
+
+      const monthDay = formatMonthDayByLang(tr.month, tr.day);
+
+      if (titleEl) titleEl.textContent = tr.name || tr.db_track || tr.track_name || '-';
+      if (subEl) subEl.textContent = `${tr.db_track || tr.track_name || tr.track_dir || '-'} · ${monthDay} · ${tr.laps} ${t('cal_laps_badge', 'voltas')}`;
+
+      if (!linkedRace) {
+        calendarDetailFilename = '';
+        if (statusEl) statusEl.innerHTML = `<span class="cal-badge">${t('status_pending', 'Pendente')}</span>`;
+        if (viewBtn) viewBtn.style.display = 'none';
+        if (bodyEl) {
+          bodyEl.innerHTML = `
+            <div class="cal-detail-section">
+              <div class="cal-detail-label">${t('col_status', 'STATUS')}</div>
+              <div class="cal-detail-meta">Nenhum arquivo HTML ou telemetria vinculado a esta etapa ainda.</div>
+            </div>`;
+        }
+      } else {
+        calendarDetailFilename = linkedRace.filename || '';
+        if (statusEl) statusEl.innerHTML = `<span class="cal-badge ok">✓ ${t('status_completed', 'Completada')}</span>`;
+        if (viewBtn) viewBtn.style.display = calendarDetailFilename ? 'inline-block' : 'none';
+
+        const isTelemetryOnly = linkedRace.source === 'telemetry';
+        const sections = [];
+
+        if (!isTelemetryOnly) {
+          sections.push(`
+            <div class="cal-detail-section">
+              <div class="cal-detail-label">Arquivo HTML Importado</div>
+              <div class="cal-detail-value">${escapeHtml(linkedRace.filename || '-')}</div>
+              ${linkedRace.path ? `<div class="cal-detail-meta">${escapeHtml(linkedRace.path)}</div>` : ''}
+            </div>`);
+        }
+
+        if (linkedRace.telemetry_run_id || isTelemetryOnly) {
+          const sessions = (linkedRace.telemetry_sessions || []).map(s => tSession(s)).join(', ');
+          const duration = linkedRace.telemetry_seconds > 0 ? formatDurationHM(linkedRace.telemetry_seconds) : '';
+          sections.push(`
+            <div class="cal-detail-section">
+              <div class="cal-detail-label">Telemetria Incorporada</div>
+              <div class="cal-detail-value">${escapeHtml(linkedRace.telemetry_run_id || linkedRace.filename || '-')}</div>
+              ${linkedRace.telemetry_started_at ? `<div class="cal-detail-meta">Início: ${escapeHtml(linkedRace.telemetry_started_at)}</div>` : ''}
+              ${duration ? `<div class="cal-detail-meta">Duração: ${escapeHtml(duration)}</div>` : ''}
+              ${sessions ? `<div class="cal-detail-meta">Sessões: ${escapeHtml(sessions)}</div>` : ''}
+            </div>`);
+        }
+
+        if (bodyEl) bodyEl.innerHTML = sections.join('');
+      }
+
+      document.getElementById('calendarDetailModal').classList.add('open');
+    }
+
+    function closeCalendarDetailModal() {
+      document.getElementById('calendarDetailModal').classList.remove('open');
+    }
+
+    async function openResultFromCalendarDetail() {
+      if (!calendarDetailFilename) return;
+      closeCalendarDetailModal();
+      document.getElementById('importedRaceSelect').value = calendarDetailFilename;
+      await onImportedRaceSelect();
+      switchTab('results');
     }

@@ -14,7 +14,8 @@
       <span class="title" data-i18n="app_title">Season &amp; Race Results Manager</span>
     </div>
     <div class="no-drag" style="display:flex; gap:10px; align-items:center;">
-      <button id="btnLaunchGame" class="primary" onclick="launchGame()" data-i18n="launch_game">▶ Jogar NR2003</button>
+      <button id="btnLaunchGame" class="img-action-btn" onclick="launchGame()" data-i18n-title="launch_game"
+        title="▶ Jogar NR2003"><img src="img/next_race.png" alt="Jogar NR2003" /></button>
       <button onclick="openSettingsModal()" data-i18n="options">⚙ Opções</button>
       <div class="window-controls">
         <button class="win-btn" onclick="window.pywebview.api.minimize_window()" data-i18n-title="window_minimize"
@@ -90,6 +91,7 @@
     <button class="tab" data-tab="drivers" onclick="switchTab('drivers')" data-i18n="tab_drivers">Pilotos
       Ativos</button>
     <button class="tab" data-tab="tracks" onclick="switchTab('tracks')" data-i18n="tab_tracks">Calendário</button>
+    <div id="nextRaceBanner" class="next-race-banner" style="display:none;"></div>
   </nav>
 
   <main>
@@ -298,6 +300,21 @@
         <span id="driverHistorySubtitle" style="font-size:12px; color:var(--muted);"></span>
       </div>
       <div class="modal-table-wrap" id="driverHistoryContent"></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="calendarDetailModal" style="z-index: 165;" onclick="if(event.target===this) closeCalendarDetailModal()">
+    <div class="modal" style="width: 520px;">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
+        <h3 id="calDetailTitle">-</h3>
+        <span id="calDetailStatusBadge"></span>
+      </div>
+      <div class="hint" id="calDetailSubtitle"></div>
+      <div id="calDetailBody" class="cal-detail-body"></div>
+      <div class="modal-actions">
+        <button id="btnCalDetailViewResult" class="primary" onclick="openResultFromCalendarDetail()" style="display:none;" data-i18n="view_result">Ver Resultado</button>
+        <button onclick="closeCalendarDetailModal()" data-i18n="close">Fechar</button>
+      </div>
     </div>
   </div>
 

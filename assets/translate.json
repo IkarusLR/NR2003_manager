@@ -203,7 +203,9 @@
     "cal_unmatched_badge": "Não vinculada",
     "cal_day_badge": "Dia",
     "cal_laps_badge": "voltas",
-    "cal_unmatched_before_create": "Existem {count} pista(s) não vinculadas (borda vermelha). Vincule ou descarte antes de criar a temporada."
+    "cal_unmatched_before_create": "Existem {count} pista(s) não vinculadas (borda vermelha). Vincule ou descarte antes de criar a temporada.",
+    "next_race_label": "Próxima Corrida",
+    "season_completed": "Temporada concluída"
   },
   "en-US": {
     "name": "English (US)",
@@ -409,7 +411,9 @@
     "cal_unmatched_badge": "Unmatched",
     "cal_day_badge": "Day",
     "cal_laps_badge": "laps",
-    "cal_unmatched_before_create": "There are {count} unmatched track(s) (red border). Link or discard them before creating the season."
+    "cal_unmatched_before_create": "There are {count} unmatched track(s) (red border). Link or discard them before creating the season.",
+    "next_race_label": "Next Race",
+    "season_completed": "Season completed"
   },
   "es-ES": {
     "name": "Español",
@@ -615,7 +619,9 @@
     "cal_unmatched_badge": "Sin vincular",
     "cal_day_badge": "Día",
     "cal_laps_badge": "vueltas",
-    "cal_unmatched_before_create": "Hay {count} pista(s) sin vincular (borde rojo). Vincúlalas o descártalas antes de crear la temporada."
+    "cal_unmatched_before_create": "Hay {count} pista(s) sin vincular (borde rojo). Vincúlalas o descártalas antes de crear la temporada.",
+    "next_race_label": "Próxima Carrera",
+    "season_completed": "Temporada completada"
   },
   "zh-CN": {
     "name": "简体中文 (Simplified Chinese)",
@@ -821,7 +827,9 @@
     "cal_unmatched_badge": "未关联",
     "cal_day_badge": "日",
     "cal_laps_badge": "圈",
-    "cal_unmatched_before_create": "有 {count} 条赛道未关联（红框）。请先关联或忽略后再创建赛季。"
+    "cal_unmatched_before_create": "有 {count} 条赛道未关联（红框）。请先关联或忽略后再创建赛季。",
+    "next_race_label": "下一场比赛",
+    "season_completed": "赛季已完成"
   },
   "hi-IN": {
     "name": "हिन्दी (Hindi)",
@@ -1027,7 +1035,9 @@
     "cal_unmatched_badge": "लिंक नहीं",
     "cal_day_badge": "दिन",
     "cal_laps_badge": "लैप",
-    "cal_unmatched_before_create": "{count} ट्रैक लिंक नहीं हैं (लाल बॉर्डर)। सीज़न बनाने से पहले उन्हें लिंक करें या हटाएं।"
+    "cal_unmatched_before_create": "{count} ट्रैक लिंक नहीं हैं (लाल बॉर्डर)। सीज़न बनाने से पहले उन्हें लिंक करें या हटाएं।",
+    "next_race_label": "अगली रेस",
+    "season_completed": "सीज़न पूरा हुआ"
   },
   "ar": {
     "name": "العربية (Arabic)",
@@ -1233,7 +1243,9 @@
     "cal_unmatched_badge": "غير مرتبطة",
     "cal_day_badge": "اليوم",
     "cal_laps_badge": "لفات",
-    "cal_unmatched_before_create": "توجد {count} حلبة غير مرتبطة (إطار أحمر). اربطها أو تجاهلها قبل إنشاء الموسم."
+    "cal_unmatched_before_create": "توجد {count} حلبة غير مرتبطة (إطار أحمر). اربطها أو تجاهلها قبل إنشاء الموسم.",
+    "next_race_label": "السباق القادم",
+    "season_completed": "اكتمل الموسم"
   },
   "fr-FR": {
     "name": "Français",
@@ -1439,6 +1451,8 @@
     "cal_unmatched_badge": "Non associée",
     "cal_day_badge": "Jour",
     "cal_laps_badge": "tours",
-    "cal_unmatched_before_create": "Il y a {count} piste(s) non associée(s) (bordure rouge). Associez-les ou ignorez-les avant de créer la saison."
+    "cal_unmatched_before_create": "Il y a {count} piste(s) non associée(s) (bordure rouge). Associez-les ou ignorez-les avant de créer la saison.",
+    "next_race_label": "Prochaine Course",
+    "season_completed": "Saison terminée"
   }
 }

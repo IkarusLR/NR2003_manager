@@ -272,7 +272,6 @@
       overflow: hidden;
       text-overflow: ellipsis;
       min-height: 29px;
-      text-align: center;
     }
 
     .inline-row {
@@ -1223,8 +1222,71 @@
       gap: 12px;
     }
 
+    .recovered-tracks-notice {
+      margin: 0 16px 8px;
+      padding: 8px 12px;
+      border: 1px solid rgba(212, 166, 74, 0.45);
+      border-radius: 8px;
+      background: rgba(212, 166, 74, 0.12);
+      color: var(--text-2);
+      font-size: 12px;
+      line-height: 1.4;
+    }
+
     @media (max-width: 960px) {
       .season-builder-controls {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
     }
+
+    /* Utilitários de layout e modificadores de modal (extraídos dos estilos inline do HTML) */
+    .hidden { display: none; }
+    .flex-1 { flex: 1; }
+    .no-select {
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .header-actions {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+    .modal-actions.between { justify-content: space-between; }
+    .modal-actions-group {
+      display: flex;
+      gap: 8px;
+    }
+    .modal-w-380 { width: 380px; }
+    .modal-w-440 { width: 440px; }
+    .modal-w-460 { width: 460px; }
+    .modal-w-500 { width: 500px; }
+    .modal-w-520 { width: 520px; }
+    .modal-z-150 { z-index: 150; }
+    .modal-z-160 { z-index: 160; }
+    .modal-z-165 { z-index: 165; }
+    .modal-z-170 { z-index: 170; }
+    .modal-z-200 { z-index: 200; }
+    .modal-z-210 { z-index: 210; }
+    .modal-header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .modal-subtitle {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .modal-message {
+      font-size: 13px;
+      color: var(--text-2);
+      line-height: 1.45;
+    }
+    .modal .modal-message {
+      font-size: 13px;
+      color: var(--text-2);
+      line-height: 1.45;
+    }
+    .modal .modal-message.pre-line { white-space: pre-line; }
+    .launch-isolate-event { font-size: 18px; font-weight: 800;}
+    .launch-isolate-track { color: var(--text-3); }

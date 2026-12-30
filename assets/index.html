@@ -13,7 +13,7 @@
       <img src="nr2003logo.png" alt="NR2003" class="brand-logo" />
       <span class="title" data-i18n="app_title">Season &amp; Race Results Manager</span>
     </div>
-    <div class="no-drag" style="display:flex; gap:10px; align-items:center;">
+    <div class="no-drag header-actions">
       <button id="btnLaunchGame" class="img-action-btn" onclick="launchGame()" data-i18n-title="launch_game"
         title="▶ Jogar NR2003"><img src="img/next_race.png" alt="Jogar NR2003" /></button>
       <button onclick="openSettingsModal()" data-i18n="options">⚙ Opções</button>
@@ -40,8 +40,8 @@
         <button class="nav-btn" id="btnNextSeason" onclick="stepSelect('seasonSelect', 1, onSeasonChange)"
           data-i18n-title="nav_next">▶</button>
         <button class="primary" onclick="openSeasonModal()" data-i18n="new_btn">+ Nova</button>
-        <button class="danger" id="btnDeleteSeason" onclick="deleteCurrentSeason()"
-          data-i18n-title="delete_season_title" title="Excluir temporada" style="display:none;">✕</button>
+        <button class="danger hidden" id="btnDeleteSeason" onclick="deleteCurrentSeason()"
+          data-i18n-title="delete_season_title" title="Excluir temporada">✕</button>
       </div>
     </div>
 
@@ -76,7 +76,7 @@
   </section>
 
   <div class="summary-bar">
-    <div><span data-i18n="imported_races">Corridas Importadas:</span> <strong id="sumRaceCount">0</strong></div>
+    <div><span data-i18n="completed_races">Corridas Importadas:</span> <strong id="sumRaceCount">0</strong></div>
     <div><span data-i18n="player_car">Carro do Player</span>: <strong id="sumPlayerCar">-</strong></div>
     <div><span data-i18n="active_drivers_count">Pilotos Ativos (+)</span>: <strong id="sumDrivers">0</strong></div>
     <div class="points-select-wrap" onmouseenter="renderSummaryPointsTooltip()">
@@ -84,6 +84,8 @@
       <div id="sumPointsSystemTooltip" class="points-tooltip" aria-hidden="true"></div>
     </div>
   </div>
+
+  <div id="recoveredTracksNotice" class="recovered-tracks-notice hidden"></div>
 
   <nav class="tabs">
     <button class="tab active" data-tab="championship" onclick="switchTab('championship')"
@@ -93,7 +95,7 @@
     <button class="tab" data-tab="drivers" onclick="switchTab('drivers')" data-i18n="tab_drivers">Pilotos
       Ativos</button>
     <button class="tab" data-tab="tracks" onclick="switchTab('tracks')" data-i18n="tab_tracks">Calendário</button>
-    <div id="nextRaceBanner" class="next-race-banner" style="display:none;"></div>
+    <div id="nextRaceBanner" class="next-race-banner hidden"></div>
   </nav>
 
   <main>
@@ -138,7 +140,7 @@
         <div class="season-builder-name-wrap">
           <label for="newSeasonName" data-i18n="modal_season_name">Nome da Temporada</label>
           <input type="text" id="newSeasonName" readonly disabled data-i18n-placeholder="modal_season_placeholder"
-            placeholder="Ex.: Winston Cup Series 1991" style="user-select: none; -webkit-user-select: none;"
+            placeholder="Ex.: Winston Cup Series 1991" class="no-select"
             onmousedown="event.preventDefault()" onselectstart="return false"
             onkeydown="if(event.key==='Enter') confirmCreateSeason()" />
         </div>
@@ -207,8 +209,8 @@
     </div>
   </div>
 
-  <div class="modal-backdrop" id="resolveTrackModal" style="z-index: 170;">
-    <div class="modal" style="width: 500px;">
+  <div class="modal-backdrop modal-z-170" id="resolveTrackModal">
+    <div class="modal modal-w-500">
       <div class="link_race" data-i18n="resolve_track_title">Vincular Pista e Evento</div>
       <div class="hint" id="resolveTrackDbInfo"></div>
 
@@ -224,9 +226,9 @@
         <select id="resolveEventSelect"></select>
       </div>
 
-      <div class="modal-actions" style="justify-content: space-between;">
+      <div class="modal-actions between">
         <button class="danger" id="btnToggleDiscardEvent" onclick="toggleDiscardModalEvent()" data-i18n="discard_event">Descartar Evento</button>
-        <div style="display:flex; gap:8px;">
+        <div class="modal-actions-group">
           <button onclick="closeResolveTrackModal()" data-i18n="cancel">Cancelar</button>
           <button class="primary" onclick="confirmResolveTrack()" data-i18n="save_link">Salvar Vínculo</button>
         </div>
@@ -235,13 +237,13 @@
   </div>
 
   <div class="modal-backdrop" id="settingsModal">
-    <div class="modal" style="width: 440px;">
+    <div class="modal modal-w-440">
       <div class="new_season" data-i18n="settings_title">Opções</div>
 
       <div class="field">
         <label data-i18n="settings_game_dir">Local de Instalação do Jogo (NR2003.exe)</label>
         <div class="inline-row">
-          <div class="static-value" id="settingsGamePath" style="flex:1;" data-i18n="settings_no_folder">Nenhuma pasta
+          <div class="static-value flex-1" id="settingsGamePath" data-i18n="settings_no_folder">Nenhuma pasta
             selecionada</div>
           <button onclick="selectFolder()" data-i18n="settings_change">Alterar...</button>
         </div>
@@ -272,24 +274,37 @@
         <select id="langSelect" onchange="changeLanguage(this.value)"></select>
       </div>
 
-      <div class="modal-actions">
+      <div class="modal-actions between">
+        <button class="danger" onclick="restoreAllTracks()" data-i18n="restore_tracks_btn">Restaurar pistas</button>
         <button class="primary" onclick="closeSettingsModal()" data-i18n="close">Fechar</button>
       </div>
     </div>
   </div>
 
-  <div class="modal-backdrop" id="alertModal" style="z-index: 200;">
-    <div class="modal" style="width: 380px;">
+  <div class="modal-backdrop modal-z-210" id="launchIsolateModal">
+    <div class="modal modal-w-460">
+      <div class="new_season" data-i18n="launch_isolate_title">Isolar pista</div>
+      <p id="launchIsolateMessage" class="hint modal-message pre-line"></p>
+      <div class="modal-actions">
+        <button onclick="cancelLaunchIsolate()" data-i18n="cancel">Cancelar</button>
+        <button onclick="confirmLaunchChoice(false)" data-i18n="launch_no_isolate">Jogar sem isolar</button>
+        <button class="primary" onclick="confirmLaunchChoice(true)" data-i18n="launch_isolate_yes">Isolar e jogar</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop modal-z-200" id="alertModal">
+    <div class="modal modal-w-380">
       <h3 id="alertTitle" data-i18n="alert_title">Aviso</h3>
-      <p id="alertMessage" style="font-size: 13px; color: var(--text-2); line-height: 1.45;"></p>
+      <p id="alertMessage" class="modal-message"></p>
       <div class="modal-actions">
         <button class="primary" onclick="closeAlertModal()" data-i18n="ok">OK</button>
       </div>
     </div>
   </div>
 
-  <div class="modal-backdrop" id="eventAssignModal" style="z-index: 150;">
-    <div class="modal" style="width: 460px;">
+  <div class="modal-backdrop modal-z-150" id="eventAssignModal">
+    <div class="modal modal-w-460">
       <h3 data-i18n="event_modal_title">Vincular ao Calendário</h3>
       <div class="hint" id="eventModalInfo"></div>
 
@@ -305,26 +320,26 @@
     </div>
   </div>
 
-  <div class="modal-backdrop" id="driverHistoryModal" style="z-index: 160;" onclick="closeDriverHistoryModal()">
+  <div class="modal-backdrop modal-z-160" id="driverHistoryModal" onclick="closeDriverHistoryModal()">
     <div class="modal modal-large">
-      <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
+      <div class="modal-header-row">
         <h3 class="pilot" id="driverHistoryTitle">-</h3>
-        <span id="driverHistorySubtitle" style="font-size:12px; color:var(--muted);"></span>
+        <span id="driverHistorySubtitle" class="modal-subtitle"></span>
       </div>
       <div class="modal-table-wrap" id="driverHistoryContent"></div>
     </div>
   </div>
 
-  <div class="modal-backdrop" id="calendarDetailModal" style="z-index: 165;" onclick="if(event.target===this) closeCalendarDetailModal()">
-    <div class="modal" style="width: 520px;">
-      <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
+  <div class="modal-backdrop modal-z-165" id="calendarDetailModal" onclick="if(event.target===this) closeCalendarDetailModal()">
+    <div class="modal modal-w-520">
+      <div class="modal-header-row">
         <h3 id="calDetailTitle">-</h3>
         <span id="calDetailStatusBadge"></span>
       </div>
       <div class="hint" id="calDetailSubtitle"></div>
       <div id="calDetailBody" class="cal-detail-body"></div>
       <div class="modal-actions">
-        <button id="btnCalDetailViewResult" class="primary" onclick="openResultFromCalendarDetail()" style="display:none;" data-i18n="view_result">Ver Resultado</button>
+        <button id="btnCalDetailViewResult" class="primary hidden" onclick="openResultFromCalendarDetail()" data-i18n="view_result">Ver Resultado</button>
         <button onclick="closeCalendarDetailModal()" data-i18n="close">Fechar</button>
       </div>
     </div>

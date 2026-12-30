@@ -9,6 +9,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 import subprocess
 import threading
+import time
 from datetime import datetime
 import webview
 from PIL import Image
@@ -34,6 +35,8 @@ SERIES_CALENDAR_DB = ASSETS_DIR / "database" / "series_calendar.db"
 SERIES_NAMES_FILE = ASSETS_DIR / "database" / "series_names.json"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 TELEMETRY_LOG_FILE = DATA_DIR / "telemetry_log.json"
+TRACK_ISOLATE_STATE_FILE = DATA_DIR / "tracks_isolate_state.json"
+TRACK_BACKUP_SUFFIX = ".nr2003mgr_bak"
 TELEMETRY_BRIDGE_EXE = BUNDLE_DIR / "papytelem_bridge.exe"
 if not TELEMETRY_BRIDGE_EXE.is_file():
     TELEMETRY_BRIDGE_EXE = BASE_DIR / "papytelem_bridge.exe"
@@ -362,6 +365,35 @@ def _has_nr2003_exe(folder: Path) -> bool:
     return any(p.is_file() and p.name.lower() == "nr2003.exe" for p in folder.iterdir())
 
 
+def _rename_with_short_retry(src: Path, dst: Path, attempts: int = 5, delay: float = 0.15) -> None:
+    """Renomeia arquivo tolerando bloqueios transitórios do Windows (PermissionError)."""
+    last_error = None
+    for attempt in range(attempts):
+        try:
+            src.rename(dst)
+            return
+        except PermissionError as e:
+            last_error = e
+            if attempt < attempts - 1:
+                time.sleep(delay)
+    if last_error is not None:
+        raise last_error
+
+
+def _unlink_with_short_retry(path: Path, attempts: int = 5, delay: float = 0.15) -> None:
+    last_error = None
+    for attempt in range(attempts):
+        try:
+            path.unlink()
+            return
+        except PermissionError as e:
+            last_error = e
+            if attempt < attempts - 1:
+                time.sleep(delay)
+    if last_error is not None:
+        raise last_error
+
+
 def parse_race_html_file(html_path: Path) -> dict:
     content = html_path.read_text(encoding="cp1252", errors="replace")
     parser = NR2003ResultsParser()
@@ -479,12 +511,232 @@ class Api:
         self._bridge_proc = None
         self._monitor_thread = None
         self._game_running = False
+        self._active_launch_meta = None
+        self._recovered_tracks = False
 
         saved_dir = self._settings.get("game_dir", "")
         if saved_dir:
             p = Path(saved_dir)
             if _has_nr2003_exe(p):
                 self._game_dir = p
+
+        # Recupera track.ini isolados por uma execução anterior que não encerrou o finally.
+        manifest_tracks_dir = self._get_tracks_dir_from_manifest()
+        if TRACK_ISOLATE_STATE_FILE.exists():
+            restore_result = self._restore_track_inis_from_manifest()
+            self._recovered_tracks = True
+            if not restore_result.get("ok"):
+                print(f"[NR2003 Manager] Aviso ao restaurar pistas: {restore_result}")
+        tracks_dir = manifest_tracks_dir or (
+            (self._game_dir / "tracks") if self._game_dir else None
+        )
+        if tracks_dir:
+            if self._recover_orphan_track_backups(tracks_dir) > 0:
+                self._recovered_tracks = True
+
+    def _get_tracks_dir_from_manifest(self) -> Path | None:
+        if not TRACK_ISOLATE_STATE_FILE.exists():
+            return None
+        try:
+            manifest = json.loads(TRACK_ISOLATE_STATE_FILE.read_text(encoding="utf-8"))
+            if isinstance(manifest, dict):
+                tracks_dir = str(manifest.get("tracks_dir", "") or "").strip()
+                if tracks_dir:
+                    return Path(tracks_dir)
+        except Exception:
+            pass
+        return None
+
+    def _restore_track_inis_from_manifest(self) -> dict:
+        """Restaura os track.ini renomeados conforme o manifesto, com fallback seguro."""
+        result = {"ok": True, "restored": 0, "removed_duplicates": 0, "errors": []}
+        if not TRACK_ISOLATE_STATE_FILE.exists():
+            return result
+
+        try:
+            manifest = json.loads(TRACK_ISOLATE_STATE_FILE.read_text(encoding="utf-8"))
+        except Exception as e:
+            result["ok"] = False
+            result["errors"].append(f"Manifesto inválido: {e}")
+            return result
+
+        if not isinstance(manifest, dict):
+            result["ok"] = False
+            result["errors"].append("Manifesto inválido: estrutura inesperada.")
+            return result
+
+        renamed = manifest.get("renamed", [])
+        if not isinstance(renamed, list):
+            result["ok"] = False
+            result["errors"].append("Manifesto inválido: campo 'renamed' não é uma lista.")
+            return result
+
+        for item in renamed:
+            if not isinstance(item, dict):
+                continue
+            original_raw = str(item.get("original", "") or "").strip()
+            backup_raw = str(item.get("backup", "") or "").strip()
+            if not original_raw or not backup_raw:
+                continue
+            original = Path(original_raw)
+            backup = Path(backup_raw)
+            try:
+                backup_exists = backup.exists()
+                original_exists = original.exists()
+                if backup_exists and not original_exists:
+                    _rename_with_short_retry(backup, original)
+                    result["restored"] += 1
+                elif backup_exists and original_exists:
+                    # Mantém o original; só remove o backup se for duplicado idêntico (órfão).
+                    try:
+                        same_content = (
+                            backup.stat().st_size == original.stat().st_size
+                            and backup.read_bytes() == original.read_bytes()
+                        )
+                        if same_content:
+                            _unlink_with_short_retry(backup)
+                            result["removed_duplicates"] += 1
+                        else:
+                            print(
+                                "[NR2003 Manager] Backup preservado (conteúdo diferente do original): "
+                                f"{backup}"
+                            )
+                    except Exception as e:
+                        print(f"[NR2003 Manager] Não foi possível avaliar backup duplicado {backup}: {e}")
+                elif not backup_exists and not original_exists:
+                    print(f"[NR2003 Manager] Backup ausente no manifesto: {backup}")
+            except Exception as e:
+                result["ok"] = False
+                result["errors"].append(f"Falha ao restaurar {original}: {e}")
+
+        if result["ok"]:
+            try:
+                _unlink_with_short_retry(TRACK_ISOLATE_STATE_FILE)
+            except Exception as e:
+                result["ok"] = False
+                result["errors"].append(f"Falha ao remover manifesto: {e}")
+        return result
+
+    def _recover_orphan_track_backups(self, tracks_dir: Path) -> int:
+        """Fallback: restaura track.ini.nr2003mgr_bak sem track.ini correspondente."""
+        restored = 0
+        if not tracks_dir or not tracks_dir.is_dir():
+            return restored
+        backup_name = f"track.ini{TRACK_BACKUP_SUFFIX}"
+        try:
+            subdirs = sorted(tracks_dir.iterdir(), key=lambda p: p.name.lower())
+        except Exception:
+            return restored
+        for d in subdirs:
+            if not d.is_dir():
+                continue
+            original = d / "track.ini"
+            backup = d / backup_name
+            if backup.is_file() and not original.exists():
+                try:
+                    _rename_with_short_retry(backup, original)
+                    restored += 1
+                except Exception as e:
+                    print(f"[NR2003 Manager] Falha ao restaurar backup órfão {backup}: {e}")
+        return restored
+
+    def _isolate_tracks_for_race(
+        self,
+        tracks_dir: Path,
+        target_track_dir: str,
+        game_pid: int | None = None,
+    ) -> dict:
+        """Renomeia apenas track.ini das outras pistas para isolar a pista alvo."""
+        result = {
+            "ok": False,
+            "renamed": [],
+            "skipped": [],
+            "errors": [],
+            "target_track_dir": target_track_dir,
+        }
+        clean_target = str(target_track_dir or "").strip()
+        if (
+            not clean_target
+            or Path(clean_target).name != clean_target
+            or clean_target in {".", ".."}
+        ):
+            result["error"] = "Pasta da pista alvo inválida."
+            return result
+
+        target_ini = tracks_dir / clean_target / "track.ini"
+        if not target_ini.is_file():
+            result["error"] = f"track.ini não encontrado na pista alvo '{clean_target}'."
+            return result
+
+        # Limpa sobras de isolamentos anteriores antes de renomear.
+        self._restore_track_inis_from_manifest()
+        self._recover_orphan_track_backups(tracks_dir)
+
+        backup_name = f"track.ini{TRACK_BACKUP_SUFFIX}"
+        try:
+            subdirs = sorted(tracks_dir.iterdir(), key=lambda p: p.name.lower())
+        except Exception as e:
+            result["error"] = f"Falha ao listar a pasta de pistas: {e}"
+            return result
+
+        for d in subdirs:
+            if not d.is_dir() or d.name == clean_target:
+                continue
+            original = d / "track.ini"
+            backup = d / backup_name
+            if not original.is_file():
+                continue
+            if backup.exists():
+                result["skipped"].append(str(original))
+                print(f"[NR2003 Manager] Backup já existente, ignorando: {backup}")
+                continue
+            try:
+                _rename_with_short_retry(original, backup)
+                result["renamed"].append({"original": str(original), "backup": str(backup)})
+            except Exception as e:
+                result["errors"].append(f"Falha ao renomear {original}: {e}")
+
+        manifest = {
+            "tracks_dir": str(tracks_dir),
+            "target_track_dir": clean_target,
+            "created_at": datetime.now().isoformat(timespec="seconds"),
+            "game_pid": game_pid,
+            "renamed": result["renamed"],
+        }
+        try:
+            TRACK_ISOLATE_STATE_FILE.write_text(
+                json.dumps(manifest, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except Exception as e:
+            result["errors"].append(f"Falha ao salvar manifesto: {e}")
+            result["error"] = "Não foi possível salvar o manifesto de isolamento."
+            # Desfaz renomeações já feitas para não deixar pistas ocultas sem manifesto.
+            for item in result["renamed"]:
+                try:
+                    _rename_with_short_retry(Path(item["backup"]), Path(item["original"]))
+                except Exception as rollback_error:
+                    result["errors"].append(f"Falha no rollback de {item['original']}: {rollback_error}")
+            return result
+
+        result["ok"] = True
+        return result
+
+    def restore_all_tracks(self):
+        """Ação manual de emergência: restaura todos os track.ini isolados."""
+        manifest_tracks_dir = self._get_tracks_dir_from_manifest()
+        manifest_result = self._restore_track_inis_from_manifest()
+        tracks_dir = manifest_tracks_dir or (
+            (self._game_dir / "tracks") if self._game_dir else None
+        )
+        restored = int(manifest_result.get("restored", 0) or 0)
+        if tracks_dir:
+            restored += self._recover_orphan_track_backups(tracks_dir)
+        response = {"ok": True, "restored": restored}
+        errors = manifest_result.get("errors") or []
+        if errors:
+            response["errors"] = errors
+        return response
 
     def minimize_window(self):
         if self._window:
@@ -681,6 +933,7 @@ class Api:
             },
             "language": self._settings.get("language", "pt-BR"),
             "translations": self._load_translations(),
+            "recovered_tracks": bool(getattr(self, "_recovered_tracks", False)),
         }
 
     def save_last_selection(self, season_name: str, race_filename: str = ""):
@@ -738,7 +991,13 @@ class Api:
     def get_game_status(self):
         return {"running": self._game_running}
 
-    def launch_game(self):
+    def launch_game(
+        self,
+        isolate_track: bool = False,
+        target_track_dir: str = "",
+        season_name: str = "",
+        event_id: str = "",
+    ):
         """Inicia o bridge de telemetria (se existir) antes do NR2003.exe e grava os tempos."""
         if not self._game_dir or not _has_nr2003_exe(self._game_dir):
             return {
@@ -756,6 +1015,27 @@ class Api:
                 "error_code": "err_missing_nr2003_exe",
                 "error": "Executável do jogo não encontrado na pasta selecionada.",
             }
+
+        isolate_track = bool(isolate_track)
+        if isolate_track:
+            isolation = self._isolate_tracks_for_race(
+                self._game_dir / "tracks",
+                target_track_dir,
+            )
+            if not isolation.get("ok"):
+                return {
+                    "error_code": "err_track_isolate_failed",
+                    "error": isolation.get("error")
+                    or "Não foi possível isolar a pista selecionada.",
+                    "details": isolation,
+                }
+
+        self._active_launch_meta = {
+            "season_name": season_name,
+            "event_id": event_id,
+            "target_track_dir": target_track_dir,
+            "isolated": isolate_track,
+        }
 
         # 1) Se o bridge 32-bit existir, inicia ANTES do NR2003.exe (requisito do papytelemapp.h)
         bridge_proc = None
@@ -785,6 +1065,10 @@ class Api:
         except Exception as e:
             if bridge_proc:
                 bridge_proc.terminate()
+            if isolate_track:
+                self._restore_track_inis_from_manifest()
+                self._recover_orphan_track_backups(self._game_dir / "tracks")
+            self._active_launch_meta = None
             return {"error": f"Erro ao abrir o NR2003.exe: {e}"}
 
         self._game_proc = game_proc
@@ -880,6 +1164,18 @@ class Api:
         try:
             game_proc.wait()
         finally:
+            # Restaura os track.ini antes do fluxo pós-jogo/importação de telemetria.
+            try:
+                manifest_tracks_dir = self._get_tracks_dir_from_manifest()
+                self._restore_track_inis_from_manifest()
+                tracks_dir = manifest_tracks_dir or (
+                    (self._game_dir / "tracks") if self._game_dir else None
+                )
+                if tracks_dir:
+                    self._recover_orphan_track_backups(tracks_dir)
+            except Exception as e:
+                print(f"[NR2003 Manager] Erro ao restaurar pistas no fim da sessão: {e}")
+
             ended_at = datetime.now().isoformat(timespec="seconds")
             total_sec = round((datetime.now() - start_dt).total_seconds(), 1)
 
@@ -905,6 +1201,7 @@ class Api:
             self._game_proc = None
             self._bridge_proc = None
             self._game_running = False
+            self._active_launch_meta = None
 
     def _match_telemetry_for_race(
         self, track_name: str, filename: str, html_path: Path | None = None
@@ -2108,4 +2405,4 @@ if __name__ == "__main__":
         easy_drag=False,
     )
     api.set_window(window)
-    webview.start(icon=str(icon_file) if icon_file.exists() else None, debug=False)
+    webview.start(icon=str(icon_file) if icon_file.exists() else None, debug=True)

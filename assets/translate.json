@@ -41,7 +41,8 @@
     "status_completed": "Completada",
     "status_pending": "Pendente",
     "imported_race": "Corrida Importada",
-    "imported_races": "Corridas:",
+    "imported_races": "Corrida:",
+    "completed_races": "Corridas completadas:",
     "races_imported_count": "corrida(s) importada(s)",
     "player_car": "Carro do Jogador",
     "active_drivers_count": "Pilotos Ativos",
@@ -207,7 +208,14 @@
     "cal_unmatched_before_create": "Existem {count} pista(s) não vinculadas (borda vermelha). Vincule ou descarte antes de criar a temporada.",
     "next_race_label": "Próxima Corrida",
     "season_completed": "Temporada concluída",
-    "points_system": "Pontuação"
+    "points_system": "Pontuação",
+    "launch_isolate_title": "Isolar pista",
+    "launch_isolate_confirm": "Quer realmente correr em: {event} ({track})? Ocultar outras pistas temporariamente.",
+    "launch_no_isolate": "Jogar sem isolar",
+    "launch_isolate_yes": "Isolar e jogar",
+    "restore_tracks_btn": "Restaurar pistas",
+    "restore_tracks_result": "{count} pista(s) restaurada(s).",
+    "recovered_tracks_notice": "Os arquivos track.ini de pistas isoladas anteriormente foram restaurados automaticamente."
   },
   "en-US": {
     "name": "English (US)",
@@ -251,7 +259,8 @@
     "skip": "Skip",
     "confirm": "Confirm",
     "imported_race": "Imported Race",
-    "imported_races": "Races:",
+    "imported_races": "Race:",
+    "completed_races": "Completed races:",
     "races_imported_count": "race(s) imported",
     "player_car": "Player Car",
     "active_drivers_count": "Active Drivers",
@@ -417,7 +426,14 @@
     "cal_unmatched_before_create": "There are {count} unmatched track(s) (red border). Link or discard them before creating the season.",
     "next_race_label": "Next Race",
     "season_completed": "Season completed",
-    "points_system": "Points System"
+    "points_system": "Points System",
+    "launch_isolate_title": "Isolate track",
+    "launch_isolate_confirm": "Do you really want to race {track} ({event})? Temporarily hide other tracks.",
+    "launch_no_isolate": "Play without isolating",
+    "launch_isolate_yes": "Isolate and play",
+    "restore_tracks_btn": "Restore tracks",
+    "restore_tracks_result": "{count} track(s) restored.",
+    "recovered_tracks_notice": "track.ini files from previously isolated tracks were restored automatically."
   },
   "es-ES": {
     "name": "Español",
@@ -461,7 +477,8 @@
     "skip": "Omitir",
     "confirm": "Confirmar",
     "imported_race": "Carrera Importada",
-    "imported_races": "Carreras:",
+    "completed_races": "Carreras completadas:",
+    "imported_races": "Carrera:",
     "races_imported_count": "carrera(s) importada(s)",
     "player_car": "Coche del Jugador",
     "active_drivers_count": "Pilotos Activos",
@@ -627,7 +644,14 @@
     "cal_unmatched_before_create": "Hay {count} pista(s) sin vincular (borde rojo). Vincúlalas o descártalas antes de crear la temporada.",
     "next_race_label": "Próxima Carrera",
     "season_completed": "Temporada completada",
-    "points_system": "Puntuación"
+    "points_system": "Puntuación",
+    "launch_isolate_title": "Aislar pista",
+    "launch_isolate_confirm": "¿Realmente quieres correr en {track} ({event})? Ocultar otras pistas temporalmente.",
+    "launch_no_isolate": "Jugar sin aislar",
+    "launch_isolate_yes": "Aislar y jugar",
+    "restore_tracks_btn": "Restaurar pistas",
+    "restore_tracks_result": "{count} pista(s) restaurada(s).",
+    "recovered_tracks_notice": "Los archivos track.ini de pistas aisladas anteriormente se restauraron automáticamente."
   },
   "zh-CN": {
     "name": "简体中文 (Simplified Chinese)",
@@ -671,6 +695,7 @@
     "series": "系列赛",
     "roster": "车手名单",
     "imported_race": "已导入的比赛",
+    "completed_races": "已完成比赛：",
     "imported_races": "已导入的比赛：",
     "races_imported_count": "场比赛已导入",
     "player_car": "玩家赛车",
@@ -837,7 +862,14 @@
     "cal_unmatched_before_create": "有 {count} 条赛道未关联（红框）。请先关联或忽略后再创建赛季。",
     "next_race_label": "下一场比赛",
     "season_completed": "赛季已完成",
-    "points_system": "积分系统"
+    "points_system": "积分系统",
+    "launch_isolate_title": "隔离赛道",
+    "launch_isolate_confirm": "确实要在 {track} ({event}) 比赛吗？暂时隐藏其他赛道。",
+    "launch_no_isolate": "不隔离直接开始",
+    "launch_isolate_yes": "隔离并开始",
+    "restore_tracks_btn": "恢复赛道",
+    "restore_tracks_result": "已恢复 {count} 条赛道。",
+    "recovered_tracks_notice": "之前被隔离赛道的 track.ini 文件已自动恢复。"
   },
   "hi-IN": {
     "name": "हिन्दी (Hindi)",
@@ -881,6 +913,7 @@
     "series": "सीरीज़",
     "roster": "ड्राइवर सूची",
     "imported_race": "आयात की गई रेस",
+    "completed_races": "पूर्ण की गई रेस:",
     "imported_races": "आयात की गई रेस:",
     "races_imported_count": "रेस आयात की गई",
     "player_car": "खिलाड़ी की कार",
@@ -1047,7 +1080,14 @@
     "cal_unmatched_before_create": "{count} ट्रैक लिंक नहीं हैं (लाल बॉर्डर)। सीज़न बनाने से पहले उन्हें लिंक करें या हटाएं।",
     "next_race_label": "अगली रेस",
     "season_completed": "सीज़न पूरा हुआ",
-    "points_system": "अंक प्रणाली"
+    "points_system": "अंक प्रणाली",
+    "launch_isolate_title": "ट्रैक अलग करें",
+    "launch_isolate_confirm": "क्या आप वाकई {track} ({event}) पर दौड़ना चाहते हैं? अन्य ट्रैक अस्थायी रूप से छिपाएं।",
+    "launch_no_isolate": "बिना अलग किए खेलें",
+    "launch_isolate_yes": "अलग करके खेलें",
+    "restore_tracks_btn": "ट्रैक पुनर्स्थापित करें",
+    "restore_tracks_result": "{count} ट्रैक पुनर्स्थापित किए गए।",
+    "recovered_tracks_notice": "पहले अलग किए गए ट्रैक की track.ini फ़ाइलें अपने-आप पुनर्स्थापित कर दी गईं।"
   },
   "ar": {
     "name": "العربية (Arabic)",
@@ -1092,6 +1132,7 @@
     "roster": "قائمة السائقين",
     "imported_race": "السباق المستورد",
     "imported_races": "السباقات المستوردة:",
+    "completed_races": "السباقات المكتملة:",
     "races_imported_count": "سباق تم استيراده",
     "player_car": "سيارة اللاعب",
     "active_drivers_count": "السائقون النشطون",
@@ -1257,7 +1298,14 @@
     "cal_unmatched_before_create": "توجد {count} حلبة غير مرتبطة (إطار أحمر). اربطها أو تجاهلها قبل إنشاء الموسم.",
     "next_race_label": "السباق القادم",
     "season_completed": "اكتمل الموسم",
-    "points_system": "نظام النقاط"
+    "points_system": "نظام النقاط",
+    "launch_isolate_title": "عزل المسار",
+    "launch_isolate_confirm": "هل تريد حقًا السباق في {track} ({event})؟ إخفاء المسارات الأخرى مؤقتًا.",
+    "launch_no_isolate": "اللعب بدون عزل",
+    "launch_isolate_yes": "عزل واللعب",
+    "restore_tracks_btn": "استعادة المسارات",
+    "restore_tracks_result": "تمت استعادة {count} مسار.",
+    "recovered_tracks_notice": "تمت استعادة ملفات track.ini للمسارات المعزولة سابقًا تلقائيًا."
   },
   "fr-FR": {
     "name": "Français",
@@ -1301,7 +1349,7 @@
     "series": "Série",
     "roster": "Liste des pilotes",
     "imported_race": "Course Importée",
-    "imported_races": "Courses:",
+    "imported_races": "Courses terminée:",
     "races_imported_count": "course(s) importée(s)",
     "player_car": "Voiture du Joueur",
     "active_drivers_count": "Pilotes Actifs",
@@ -1467,6 +1515,13 @@
     "cal_unmatched_before_create": "Il y a {count} piste(s) non associée(s) (bordure rouge). Associez-les ou ignorez-les avant de créer la saison.",
     "next_race_label": "Prochaine Course",
     "season_completed": "Saison terminée",
-    "points_system": "Barème de points"
+    "points_system": "Barème de points",
+    "launch_isolate_title": "Isoler le circuit",
+    "launch_isolate_confirm": "Voulez-vous vraiment courir {track} ({event}) ? Masquer temporairement les autres circuits.",
+    "launch_no_isolate": "Jouer sans isoler",
+    "launch_isolate_yes": "Isoler et jouer",
+    "restore_tracks_btn": "Restaurer les circuits",
+    "restore_tracks_result": "{count} circuit(s) restauré(s).",
+    "recovered_tracks_notice": "Les fichiers track.ini des circuits précédemment isolés ont été restaurés automatiquement."
   }
 }

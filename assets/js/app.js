@@ -139,9 +139,72 @@
       queueEventAssignment(imported.imported_items);
     }
 
-    async function launchGame() {
+    let pendingLaunchEvent = null;
+
+    function getNextPendingCalendarEvent() {
+      const tracks = currentSeriesData?.tracks || [];
+      if (!currentSeasonName || !tracks.length) return null;
+      const completedSet = new Set(
+        (currentSeasonDetails?.races || [])
+          .map(r => r.event_id)
+          .filter(Boolean)
+      );
+      const nextEv = tracks.find(ev => !completedSet.has(ev.event));
+      if (!nextEv || !nextEv.track_dir) return null;
+      return nextEv;
+    }
+
+    function launchGame() {
+      const nextEv = getNextPendingCalendarEvent();
+      if (nextEv) {
+        pendingLaunchEvent = nextEv;
+        const trackName = nextEv.db_track || nextEv.track_name || nextEv.track_dir || '-';
+        const eventName = nextEv.name || '-';
+        const msgEl = document.getElementById('launchIsolateMessage');
+        if (msgEl) {
+          const eventHtml = `<span class="launch-isolate-event">${escapeHtml(eventName)}</span>`;
+          const trackHtml = `<span class="launch-isolate-track">${escapeHtml(trackName)}</span>`;
+          msgEl.innerHTML = tf(
+            'launch_isolate_confirm',
+            { track: trackHtml, event: eventHtml },
+            'Quer realmente correr {event} ({track})? Ocultar outras pistas temporariamente.'
+          );
+        }
+        document.getElementById('launchIsolateModal').classList.add('open');
+        return;
+      }
+      startGame(false, '', currentSeasonName, '');
+    }
+
+    function cancelLaunchIsolate() {
+      pendingLaunchEvent = null;
+      document.getElementById('launchIsolateModal').classList.remove('open');
+    }
+
+    async function confirmLaunchChoice(isolate) {
+      const ev = pendingLaunchEvent;
+      pendingLaunchEvent = null;
+      document.getElementById('launchIsolateModal').classList.remove('open');
+      if (!ev) {
+        await startGame(false, '', currentSeasonName, '');
+        return;
+      }
+      await startGame(
+        Boolean(isolate),
+        ev.track_dir || '',
+        currentSeasonName,
+        ev.event || ''
+      );
+    }
+
+    async function startGame(isolateTrack = false, targetTrackDir = '', seasonName = '', eventId = '') {
       const btn = document.getElementById('btnLaunchGame');
-      const res = await window.pywebview.api.launch_game();
+      const res = await window.pywebview.api.launch_game(
+        Boolean(isolateTrack),
+        targetTrackDir || '',
+        seasonName || '',
+        eventId || ''
+      );
       if (!res) return;
       if (res.error || res.error_code) {
         showAlert(getErrorText(res));
@@ -165,6 +228,23 @@
           await checkPendingTelemetryAndImport();
         }
       }, 3000);
+    }
+
+    async function restoreAllTracks() {
+      const res = await window.pywebview.api.restore_all_tracks();
+      if (!res) return;
+      if (res.error || res.error_code) {
+        showAlert(getErrorText(res));
+        return;
+      }
+      const restored = Number(res.restored) || 0;
+      showAlert(tf(
+        'restore_tracks_result',
+        { count: restored },
+        restored > 0
+          ? `${restored} pista(s) restaurada(s).`
+          : 'Nenhum backup de pista pendente.'
+      ));
     }
 
     function updateNavButtons() {
@@ -521,6 +601,17 @@
       if (state.game) {
         currentGameData = state.game;
         setText('settingsGamePath', state.game.game_dir);
+      }
+      if (state.recovered_tracks) {
+        const notice = document.getElementById('recoveredTracksNotice');
+        if (notice) {
+          notice.textContent = t(
+            'recovered_tracks_notice',
+            'Os arquivos track.ini de pistas isoladas anteriormente foram restaurados automaticamente.'
+          );
+          notice.style.display = 'block';
+          setTimeout(() => { notice.style.display = 'none'; }, 10000);
+        }
       }
       await refreshSeasons(state.last_season || '', state.last_race || '');
     });

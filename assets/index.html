@@ -16,7 +16,8 @@
     <div class="no-drag header-actions">
       <button id="btnLaunchGame" class="img-action-btn" onclick="launchGame()" data-i18n-title="launch_game"
         title="▶ Jogar NR2003"><img src="img/next_race.png" alt="Jogar NR2003" /></button>
-      <button onclick="openSettingsModal()" data-i18n="options">⚙ Opções</button>
+      <button class="danger" onclick="openClearDataModal()" data-i18n="clear_data_btn">Limpar Dados</button>
+      <button class="button:hover" onclick="openSettingsModal()" data-i18n="options">⚙ Opções</button>
       <div class="window-controls">
         <button class="win-btn" onclick="window.pywebview.api.minimize_window()" data-i18n-title="window_minimize"
           title="Minimizar">—</button>
@@ -40,23 +41,21 @@
         <button class="nav-btn" id="btnNextSeason" onclick="stepSelect('seasonSelect', 1, onSeasonChange)"
           data-i18n-title="nav_next">▶</button>
         <button class="primary" onclick="openSeasonModal()" data-i18n="new_btn">+ Nova</button>
-        <button class="danger hidden" id="btnDeleteSeason" onclick="deleteCurrentSeason()"
-          data-i18n-title="delete_season_title" title="Excluir temporada">✕</button>
       </div>
     </div>
 
     <div class="field">
-      <label data-i18n="player">Player</label>
+      <div class="field-label" data-i18n="player">Player</div>
       <div class="static-value" id="lblPlayer">-</div>
     </div>
 
     <div class="field">
-      <label data-i18n="series">Série</label>
+      <div class="field-label" data-i18n="series">Série</div>
       <div class="static-value" id="lblSeries">-</div>
     </div>
 
     <div class="field">
-      <label data-i18n="roster">Roster (.lst)</label>
+      <div class="field-label" data-i18n="roster">Roster (.lst)</div>
       <div class="static-value" id="lblRoster">-</div>
     </div>
 
@@ -241,7 +240,7 @@
       <div class="new_season" data-i18n="settings_title">Opções</div>
 
       <div class="field">
-        <label data-i18n="settings_game_dir">Local de Instalação do Jogo (NR2003.exe)</label>
+        <div class="field-label" data-i18n="settings_game_dir">Local de Instalação do Jogo (NR2003.exe)</div>
         <div class="inline-row">
           <div class="static-value flex-1" id="settingsGamePath" data-i18n="settings_no_folder">Nenhuma pasta
             selecionada</div>
@@ -257,7 +256,7 @@
       </div>
 
       <div class="field">
-        <label data-i18n="settings_theme_mode">Modo do Tema</label>
+        <div class="field-label" data-i18n="settings_theme_mode">Modo do Tema</div>
         <div class="mode-toggle">
           <button id="btnModeDark" onclick="setThemeMode('dark')" data-i18n="theme_dark">Escuro</button>
           <button id="btnModeLight" onclick="setThemeMode('light')" data-i18n="theme_light">Claro</button>
@@ -265,7 +264,7 @@
       </div>
 
       <div class="field">
-        <label data-i18n="settings_palette">Paleta de Cores</label>
+        <div class="field-label" data-i18n="settings_palette">Paleta de Cores</div>
         <div class="palette-grid" id="paletteGrid"></div>
       </div>
 
@@ -341,6 +340,36 @@
       <div class="modal-actions">
         <button id="btnCalDetailViewResult" class="primary hidden" onclick="openResultFromCalendarDetail()" data-i18n="view_result">Ver Resultado</button>
         <button onclick="closeCalendarDetailModal()" data-i18n="close">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="calendarTrackTooltip" class="cal-tooltip" aria-hidden="true" onmouseenter="cancelHideTrackTooltip()" onmouseleave="scheduleHideTrackTooltip()"></div>
+
+  <div class="modal-backdrop modal-z-165" id="calendarCardModal" onclick="if(!event.target.closest('.cal-card') && !event.target.closest('.cal-detail-body')) closeCalendarCardModal()">
+    <div class="modal modal-w-520">
+      <div id="calendarCardModalBody"></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop modal-z-150" id="clearDataModal" onclick="if(event.target===this) closeClearDataModal()">
+    <div class="modal modal-w-440 clear-data-modal">
+      <div class="new_season" data-i18n="clear_data_btn">Limpar Dados</div>
+      <div class="hint" data-i18n="clear_data_hint">Clique no nome de uma temporada para ver as corridas salvas.</div>
+      <div id="clearDataSeasonList" class="clear-data-list"></div>
+      <div class="modal-actions">
+        <button onclick="closeClearDataModal()" data-i18n="close">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop modal-z-160" id="clearSeasonRacesModal" onclick="if(event.target===this) closeSeasonRacesModal()">
+    <div class="modal modal-w-440 clear-data-modal">
+      <div class="new_season clear-data-races-title" id="clearSeasonRacesTitle">-</div>
+      <div class="hint" data-i18n="clear_data_races_hint">Corridas salvas nesta temporada.</div>
+      <div id="clearSeasonRacesList" class="clear-data-list"></div>
+      <div class="modal-actions">
+        <button onclick="closeSeasonRacesModal()" data-i18n="close">Fechar</button>
       </div>
     </div>
   </div>

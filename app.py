@@ -955,6 +955,29 @@ class Api:
         return []
 
     @staticmethod
+    def _race_winner(race: dict) -> dict:
+        race_session = next(
+            (s for s in race.get("sessions", []) if s.get("name", "").lower() == "race"),
+            None,
+        )
+        if not race_session or not race_session.get("rows"):
+            return {}
+        headers = [h.upper() for h in race_session.get("headers", [])]
+        f_idx = headers.index("F") if "F" in headers else -1
+        drv_idx = headers.index("DRIVER") if "DRIVER" in headers else -1
+        num_idx = headers.index("#") if "#" in headers else -1
+        if f_idx == -1 or drv_idx == -1:
+            return {}
+        for row in race_session["rows"]:
+            if f_idx >= len(row) or _safe_int(row[f_idx]) != 1:
+                continue
+            driver = row[drv_idx].strip() if drv_idx < len(row) else ""
+            car_number = row[num_idx].strip() if num_idx != -1 and num_idx < len(row) else ""
+            if driver:
+                return {"driver": driver, "car_number": car_number}
+        return {}
+
+    @staticmethod
     def _race_display_date(race: dict) -> str:
         telemetry = race.get("telemetry") or {}
         started_at = str(telemetry.get("started_at", "")).strip()
@@ -1978,6 +2001,9 @@ class Api:
                     "source": r.get("source", "html"),
                     "track": r.get("meta", {}).get("track", "-"),
                     "date": self._race_display_date(r),
+                    "display_date": self._race_display_date(r),
+                    "winner": self._race_winner(r).get("driver", ""),
+                    "winner_car_number": self._race_winner(r).get("car_number", ""),
                     "event_id": r.get("event_id", ""),
                     "telemetry_run_id": (r.get("telemetry") or {}).get("run_id", ""),
                     "telemetry_started_at": (r.get("telemetry") or {}).get("started_at", ""),

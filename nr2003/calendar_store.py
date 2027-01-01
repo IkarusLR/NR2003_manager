@@ -75,3 +75,18 @@ def delete_alias(path: Path, track: str):
     with closing(_connect(path)) as conn, conn:
         _ensure_aliases(conn)
         conn.execute("DELETE FROM track_aliases WHERE db_track = ?", (track,))
+
+
+def read_weather(path: Path, date: str, track: str) -> dict | None:
+    with closing(_connect(path)) as conn:
+        row = conn.execute(
+            "SELECT temperature, weather_conditions, wind_direction, wind_speed FROM race_weather "
+            "WHERE date = ? AND TRIM(track) = ? COLLATE NOCASE AND status = 'ok' ORDER BY id DESC LIMIT 1",
+            (date, track.strip()),
+        ).fetchone()
+    if not row or any(value is None for value in row):
+        return None
+    weather = dict(row)
+    if weather['weather_conditions'] not in (0, 1) or weather['wind_direction'] not in range(8):
+        return None
+    return weather

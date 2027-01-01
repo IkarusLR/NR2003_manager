@@ -78,6 +78,7 @@
     <div><span data-i18n="completed_races">Corridas Importadas:</span> <strong id="sumRaceCount">0</strong></div>
     <div><span data-i18n="player_car">Carro do Player</span>: <strong id="sumPlayerCar">-</strong></div>
     <div><span data-i18n="active_drivers_count">Pilotos Ativos (+)</span>: <strong id="sumDrivers">0</strong></div>
+    <div><span data-i18n="historical_weather_summary" data-i18n-title="historical_weather_summary_title" title="Dados de clima histórico para a próxima corrida">Clima Histórico</span>: <strong id="sumHistoricalWeather">-</strong></div>
     <div class="points-select-wrap" onmouseenter="renderSummaryPointsTooltip()">
       <span class="cal-badge" id="sumPointsSystem" title="Pontuação">Pontuação: -</span>
       <div id="sumPointsSystemTooltip" class="points-tooltip" aria-hidden="true"></div>
@@ -201,9 +202,12 @@
         <div class="calendar-cards-grid" id="modalCalendarGrid"></div>
       </div>
 
-      <div class="modal-actions">
-        <button onclick="closeSeasonModal()" data-i18n="cancel">Cancelar</button>
-        <button class="primary" onclick="confirmCreateSeason()" data-i18n="create_season">Criar Temporada</button>
+      <div class="modal-actions between">
+        <label class="weather-choice"><input type="checkbox" id="builderHistoricalWeather" onchange="renderModalCalendarCards()"> <span data-i18n="historical_weather">Usar Clima Histórico</span></label>
+        <div class="modal-actions-group">
+          <button onclick="closeSeasonModal()" data-i18n="cancel">Cancelar</button>
+          <button class="primary" onclick="confirmCreateSeason()" data-i18n="create_season">Criar Temporada</button>
+        </div>
       </div>
     </div>
   </div>
@@ -284,6 +288,7 @@
     <div class="modal modal-w-460">
       <div class="new_season" data-i18n="launch_isolate_title">Isolar pista</div>
       <p id="launchIsolateMessage" class="hint modal-message pre-line"></p>
+      <label class="weather-choice"><input type="checkbox" id="launchHistoricalWeather"> <span data-i18n="historical_weather_next">Usar Clima Histórico na Próxima Corrida</span></label>
       <div class="modal-actions">
         <button onclick="cancelLaunchIsolate()" data-i18n="cancel">Cancelar</button>
         <button onclick="confirmLaunchChoice(false)" data-i18n="launch_no_isolate">Jogar sem isolar</button>

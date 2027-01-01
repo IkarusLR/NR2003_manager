@@ -18,6 +18,8 @@ from .championship import (
     race_winner,
 )
 from .game_files import (
+    apply_historical_weather,
+    apply_player_series,
     choose_game_exe,
     has_nr2003_exe,
     list_game_exes,
@@ -243,12 +245,13 @@ class Api:
         target_track_dir: str = "",
         season_name: str = "",
         event_id: str = "",
+        historical_weather: bool = False,
     ):
         """Inicia o bridge de telemetria (se existir) antes do NR2003.exe e grava os tempos."""
         with self._launch_lock:
-            return self._launch_game(isolate_track, target_track_dir, season_name, event_id)
+            return self._launch_game(isolate_track, target_track_dir, season_name, event_id, historical_weather)
 
-    def _launch_game(self, isolate_track, target_track_dir, season_name, event_id):
+    def _launch_game(self, isolate_track, target_track_dir, season_name, event_id, historical_weather=False):
         if not self._game_dir or not has_nr2003_exe(self._game_dir):
             return self._message("err_game_folder_required_launch")
 
@@ -259,6 +262,32 @@ class Api:
         exe_path = self._game_dir / chosen_exe if chosen_exe else None
         if not exe_path or not exe_path.is_file():
             return self._message("err_game_exe_unavailable")
+
+        if season_name:
+            season = self._seasons.get(season_name)
+            if not season:
+                return self._message("err_season_not_found")
+            try:
+                apply_player_series(self._game_dir, season.get("player_folder", ""), season.get("series_folder", ""))
+            except (OSError, ValueError, UnicodeError) as error:
+                print(f"[NR2003 Manager] {error}")
+                return self._message("err_player_series_apply")
+
+        if historical_weather:
+            season = self._seasons.get(season_name, {})
+            event = next((e for e in season.get("calendar", []) if e.get("event") == event_id), None)
+            completed = {r.get("event_id") for r in season.get("races", [])}
+            next_event = next((e for e in season.get("calendar", []) if e.get("event") not in completed), None)
+            if not event or event is not next_event:
+                return self._message("err_weather_missing")
+            try:
+                weather = calendar_store.read_weather(SERIES_CALENDAR_DB, event.get("date", ""), event.get("db_track", ""))
+                if not weather:
+                    return self._message("err_weather_missing")
+                apply_historical_weather(self._game_dir, season.get("player_folder", ""), weather)
+            except (OSError, ValueError, calendar_store.DatabaseError) as error:
+                print(f"[NR2003 Manager] {error}")
+                return self._message("err_weather_apply")
 
         isolate_track = bool(isolate_track)
         if isolate_track:
@@ -630,6 +659,7 @@ class Api:
                 "speed_limit_mph": matched_track["speed_limit_mph"] if matched_track else "",
                 "matched": bool(matched_track),
                 "match_source": match_source,
+                "weather": calendar_store.read_weather(SERIES_CALENDAR_DB, str(row["date"]), db_track),
             })
 
         return {
@@ -1113,6 +1143,12 @@ class Api:
             for idx, ev in enumerate(ordered, start=1):
                 t_dir = ev.get("track_dir", "")
                 t_info = read_track_info(self._game_dir, t_dir) if t_dir else {}
+                weather = None
+                if SERIES_CALENDAR_DB.is_file() and ev.get("date") and ev.get("db_track"):
+                    try:
+                        weather = calendar_store.read_weather(SERIES_CALENDAR_DB, ev["date"], ev["db_track"])
+                    except (OSError, ValueError, calendar_store.DatabaseError) as error:
+                        print(f"[NR2003 Manager] {error}")
                 tracks.append({
                     "event": ev.get("event") or f"Event{idx}",
                     "db_id": ev.get("db_id", 0),
@@ -1123,6 +1159,7 @@ class Api:
                     "laps": str(ev.get("laps", "")),
                     "track_dir": t_dir,
                     "db_track": ev.get("db_track", ""),
+                    "weather": weather,
                     "track_name": t_info.get("track_name") or ev.get("track_name") or ev.get("db_track", ""),
                     "track_length": t_info.get("track_length") or ev.get("track_length", ""),
                     "max_starters": t_info.get("max_starters") or ev.get("max_starters", ""),

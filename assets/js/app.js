@@ -179,6 +179,7 @@
       const nextEv = getNextPendingCalendarEvent();
       if (nextEv) {
         pendingLaunchEvent = nextEv;
+        document.getElementById('launchHistoricalWeather').checked = false;
         const trackName = nextEv.db_track || nextEv.track_name || nextEv.track_dir || '-';
         const eventName = nextEv.name || '-';
         const msgEl = document.getElementById('launchIsolateMessage');
@@ -214,17 +215,19 @@
         Boolean(isolate),
         ev.track_dir || '',
         currentSeasonName,
-        ev.event || ''
+        ev.event || '',
+        document.getElementById('launchHistoricalWeather').checked
       );
     }
 
-    async function startGame(isolateTrack = false, targetTrackDir = '', seasonName = '', eventId = '') {
+    async function startGame(isolateTrack = false, targetTrackDir = '', seasonName = '', eventId = '', historicalWeather = false) {
       const btn = document.getElementById('btnLaunchGame');
       const res = await window.pywebview.api.launch_game(
         Boolean(isolateTrack),
         targetTrackDir || '',
         seasonName || '',
-        eventId || ''
+        eventId || '',
+        Boolean(historicalWeather)
       );
       if (!res) return;
       if (res.error || res.error_code) {
@@ -385,6 +388,11 @@
     }
 
     function updateNextRaceBanner() {
+      const weatherSummary = document.getElementById('sumHistoricalWeather');
+      const nextEvent = getNextPendingCalendarEvent();
+      if (weatherSummary) {
+        weatherSummary.textContent = nextEvent ? t(nextEvent.weather ? 'weather_yes' : 'weather_no') : '-';
+      }
       const el = document.getElementById('nextRaceBanner');
       if (!el) return;
 
@@ -415,7 +423,7 @@
       const dateLabel = formatMonthDayByLang(nextEv.month, nextEv.day);
       const prefix = t('next_race_label', 'Próxima Corrida');
 
-      el.innerHTML = `${escapeHtml(prefix)}: <strong>${escapeHtml(trackName)}</strong> - ${escapeHtml(eventName)} - ${escapeHtml(dateLabel)}`;
+      el.innerHTML = `${escapeHtml(prefix)}: <strong>${escapeHtml(dateLabel)} - ${escapeHtml(eventName)}</strong> - ${escapeHtml(trackName)}`;
       el.title = `${prefix}: ${trackName} - ${eventName} - ${dateLabel}`;
     }
 
@@ -1002,6 +1010,7 @@
       }
 
       document.getElementById('newSeasonName').value = '';
+      document.getElementById('builderHistoricalWeather').checked = false;
       fillSelect('modalPlayerSelect', currentGameData.players, false);
       fillSelect('modalSeriesSelect', currentGameData.series, false);
 
@@ -1093,6 +1102,8 @@
           ? `<span class="cal-badge discard">${t('cal_discarded_badge', 'Descartado')}</span>`
           : (isUnmatched ? `<span class="cal-badge err">${t('cal_unmatched_badge', 'Não vinculada')}</span>` : '');
 
+        const weatherBadges = document.getElementById('builderHistoricalWeather').checked
+          ? buildWeatherBadges(ev.weather) : '';
         return `
           <div class="${cls}" onclick="openResolveTrackModal(${ev.id})">
             <div class="cal-card-top">
@@ -1106,6 +1117,7 @@
               <span class="cal-badge">${ev.laps} ${t('cal_laps_badge', 'voltas')}</span>
               ${statusBadge}
             </div>
+            ${weatherBadges}
           </div>`;
       }).join('');
     }
@@ -2502,6 +2514,14 @@
       return (currentSeasonDetails?.races || []).some(r => r.event_id === eventId);
     }
 
+    function buildWeatherBadges(w) {
+      const directions = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+      const badges = w
+        ? `<span class="cal-badge">${escapeHtml(String(w.temperature))} °F</span><span class="cal-badge">${escapeHtml(w.weather_conditions === 0 ? t('weather_clear') : t('weather_cloudy'))}</span><span class="cal-badge">${directions[w.wind_direction]}</span><span class="cal-badge">${escapeHtml(String(w.wind_speed))} mph</span>`
+        : `<span class="cal-badge err">${escapeHtml(t('weather_no_data'))}</span>`;
+      return `<div class="cal-weather-badges">${badges}</div>`;
+    }
+
     function buildTrackCalCardHtml(tr, round, isDone, options = {}) {
       const cardCls = isDone ? 'cal-card completed' : 'cal-card pending';
       const trackTitle = tr.db_track || tr.track_name || tr.track_dir || '-';
@@ -2533,6 +2553,7 @@
             <span class="cal-badge">${escapeHtml(tr.laps)} ${t('cal_laps_badge', 'voltas')}</span>
             ${metaBadges.join('')}
           </div>
+          ${buildWeatherBadges(tr.weather)}
         </div>`;
     }
 

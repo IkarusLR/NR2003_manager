@@ -1,5 +1,9 @@
 {
   "pt-BR": {
+    "historical_weather_summary": "Clima Histórico",
+    "historical_weather_summary_title": "Dados de clima histórico para a próxima corrida",
+    "weather_yes": "Sim",
+    "weather_no": "Não",
     "err_track_isolate_failed": "Não foi possível isolar a pista selecionada.",
     "err_game_folder_required_launch": "Selecione a pasta do jogo antes de abrir o NR2003.",
     "err_game_folder_required": "Selecione a pasta do jogo.",
@@ -264,9 +268,21 @@
     "launch_isolate_yes": "Isolar e jogar",
     "restore_tracks_btn": "Restaurar pistas",
     "restore_tracks_result": "{count} pista(s) restaurada(s).",
-    "recovered_tracks_notice": "Os arquivos track.ini de pistas isoladas anteriormente foram restaurados automaticamente."
+    "recovered_tracks_notice": "Os arquivos track.ini de pistas isoladas anteriormente foram restaurados automaticamente.",
+    "historical_weather": "Usar Clima Histórico",
+    "historical_weather_next": "Usar Clima Histórico na Próxima Corrida",
+    "weather_no_data": "Sem dados climáticos",
+    "weather_clear": "Ensolarado",
+    "weather_cloudy": "Nublado",
+    "err_weather_missing": "Não há dados climáticos completos para a próxima corrida.",
+    "err_weather_apply": "Não foi possível atualizar o player.ini com o clima histórico.",
+    "err_player_series_apply": "Não foi possível atualizar a série no player.ini."
   },
   "en-US": {
+    "historical_weather_summary": "Historical Weather",
+    "historical_weather_summary_title": "Historical weather data for the next race",
+    "weather_yes": "Yes",
+    "weather_no": "No",
     "err_track_isolate_failed": "Could not isolate the selected track.",
     "err_game_folder_required_launch": "Select the game folder before launching NR2003.",
     "err_game_folder_required": "Select the game folder.",
@@ -531,9 +547,21 @@
     "launch_isolate_yes": "Isolate and play",
     "restore_tracks_btn": "Restore tracks",
     "restore_tracks_result": "{count} track(s) restored.",
-    "recovered_tracks_notice": "track.ini files from previously isolated tracks were restored automatically."
+    "recovered_tracks_notice": "track.ini files from previously isolated tracks were restored automatically.",
+    "historical_weather": "Use historical weather",
+    "historical_weather_next": "Use historical weather for the next race",
+    "weather_no_data": "No weather data",
+    "weather_clear": "Clear",
+    "weather_cloudy": "Cloudy",
+    "err_weather_missing": "Complete weather data is unavailable for the next race.",
+    "err_weather_apply": "Could not update player.ini with historical weather.",
+    "err_player_series_apply": "Could not update the series in player.ini."
   },
   "es-ES": {
+    "historical_weather_summary": "Clima histórico",
+    "historical_weather_summary_title": "Datos meteorológicos históricos para la próxima carrera",
+    "weather_yes": "Sí",
+    "weather_no": "No",
     "err_track_isolate_failed": "No se pudo aislar la pista seleccionada.",
     "err_game_folder_required_launch": "Selecciona la carpeta del juego antes de iniciar NR2003.",
     "err_game_folder_required": "Selecciona la carpeta del juego.",
@@ -798,9 +826,21 @@
     "launch_isolate_yes": "Aislar y jugar",
     "restore_tracks_btn": "Restaurar pistas",
     "restore_tracks_result": "{count} pista(s) restaurada(s).",
-    "recovered_tracks_notice": "Los archivos track.ini de pistas aisladas anteriormente se restauraron automáticamente."
+    "recovered_tracks_notice": "Los archivos track.ini de pistas aisladas anteriormente se restauraron automáticamente.",
+    "historical_weather": "Usar clima histórico",
+    "historical_weather_next": "Usar clima histórico en la próxima carrera",
+    "weather_no_data": "Sin datos meteorológicos",
+    "weather_clear": "Despejado",
+    "weather_cloudy": "Nublado",
+    "err_weather_missing": "No hay datos meteorológicos completos para la próxima carrera.",
+    "err_weather_apply": "No se pudo actualizar player.ini con el clima histórico.",
+    "err_player_series_apply": "No se pudo actualizar la serie en player.ini."
   },
   "zh-CN": {
+    "historical_weather_summary": "历史天气",
+    "historical_weather_summary_title": "下一场比赛的历史天气数据",
+    "weather_yes": "是",
+    "weather_no": "否",
     "err_track_isolate_failed": "无法单独启用所选赛道。",
     "err_game_folder_required_launch": "请先选择游戏目录，再启动 NR2003。",
     "err_game_folder_required": "请选择游戏目录。",
@@ -1065,9 +1105,21 @@
     "launch_isolate_yes": "隔离并开始",
     "restore_tracks_btn": "恢复赛道",
     "restore_tracks_result": "已恢复 {count} 条赛道。",
-    "recovered_tracks_notice": "之前被隔离赛道的 track.ini 文件已自动恢复。"
+    "recovered_tracks_notice": "之前被隔离赛道的 track.ini 文件已自动恢复。",
+    "historical_weather": "使用历史天气",
+    "historical_weather_next": "下一场比赛使用历史天气",
+    "weather_no_data": "无天气数据",
+    "weather_clear": "晴朗",
+    "weather_cloudy": "多云",
+    "err_weather_missing": "下一场比赛没有完整的天气数据。",
+    "err_weather_apply": "无法使用历史天气更新 player.ini。",
+    "err_player_series_apply": "无法更新 player.ini 中的系列。"
   },
   "hi-IN": {
+    "historical_weather_summary": "ऐतिहासिक मौसम",
+    "historical_weather_summary_title": "अगली रेस के लिए ऐतिहासिक मौसम डेटा",
+    "weather_yes": "हाँ",
+    "weather_no": "नहीं",
     "err_track_isolate_failed": "चुने गए ट्रैक को अलग नहीं किया जा सका।",
     "err_game_folder_required_launch": "NR2003 शुरू करने से पहले गेम फ़ोल्डर चुनें।",
     "err_game_folder_required": "गेम फ़ोल्डर चुनें।",
@@ -1332,9 +1384,21 @@
     "launch_isolate_yes": "अलग करके खेलें",
     "restore_tracks_btn": "ट्रैक पुनर्स्थापित करें",
     "restore_tracks_result": "{count} ट्रैक पुनर्स्थापित किए गए।",
-    "recovered_tracks_notice": "पहले अलग किए गए ट्रैक की track.ini फ़ाइलें अपने-आप पुनर्स्थापित कर दी गईं।"
+    "recovered_tracks_notice": "पहले अलग किए गए ट्रैक की track.ini फ़ाइलें अपने-आप पुनर्स्थापित कर दी गईं।",
+    "historical_weather": "ऐतिहासिक मौसम उपयोग करें",
+    "historical_weather_next": "अगली रेस में ऐतिहासिक मौसम उपयोग करें",
+    "weather_no_data": "मौसम डेटा उपलब्ध नहीं",
+    "weather_clear": "साफ",
+    "weather_cloudy": "बादल",
+    "err_weather_missing": "अगली रेस के लिए पूरा मौसम डेटा उपलब्ध नहीं है।",
+    "err_weather_apply": "ऐतिहासिक मौसम से player.ini अपडेट नहीं हो सका।",
+    "err_player_series_apply": "player.ini में सीरीज़ अपडेट नहीं की जा सकी।"
   },
   "ar": {
+    "historical_weather_summary": "الطقس التاريخي",
+    "historical_weather_summary_title": "بيانات الطقس التاريخي للسباق القادم",
+    "weather_yes": "نعم",
+    "weather_no": "لا",
     "err_track_isolate_failed": "تعذّر عزل الحلبة المحددة.",
     "err_game_folder_required_launch": "اختر مجلد اللعبة قبل تشغيل NR2003.",
     "err_game_folder_required": "اختر مجلد اللعبة.",
@@ -1599,9 +1663,21 @@
     "launch_isolate_yes": "عزل واللعب",
     "restore_tracks_btn": "استعادة المسارات",
     "restore_tracks_result": "تمت استعادة {count} مسار.",
-    "recovered_tracks_notice": "تمت استعادة ملفات track.ini للمسارات المعزولة سابقًا تلقائيًا."
+    "recovered_tracks_notice": "تمت استعادة ملفات track.ini للمسارات المعزولة سابقًا تلقائيًا.",
+    "historical_weather": "استخدام الطقس التاريخي",
+    "historical_weather_next": "استخدام الطقس التاريخي في السباق القادم",
+    "weather_no_data": "لا توجد بيانات طقس",
+    "weather_clear": "صحو",
+    "weather_cloudy": "غائم",
+    "err_weather_missing": "بيانات الطقس للسباق القادم غير مكتملة.",
+    "err_weather_apply": "تعذر تحديث player.ini بالطقس التاريخي.",
+    "err_player_series_apply": "تعذر تحديث السلسلة في player.ini."
   },
   "fr-FR": {
+    "historical_weather_summary": "Météo historique",
+    "historical_weather_summary_title": "Données météo historiques pour la prochaine course",
+    "weather_yes": "Oui",
+    "weather_no": "Non",
     "completed_races": "Courses terminées :",
     "err_track_isolate_failed": "Impossible d’isoler le circuit sélectionné.",
     "err_game_folder_required_launch": "Sélectionnez le dossier du jeu avant de lancer NR2003.",
@@ -1866,6 +1942,14 @@
     "launch_isolate_yes": "Isoler et jouer",
     "restore_tracks_btn": "Restaurer les circuits",
     "restore_tracks_result": "{count} circuit(s) restauré(s).",
-    "recovered_tracks_notice": "Les fichiers track.ini des circuits précédemment isolés ont été restaurés automatiquement."
+    "recovered_tracks_notice": "Les fichiers track.ini des circuits précédemment isolés ont été restaurés automatiquement.",
+    "historical_weather": "Utiliser la météo historique",
+    "historical_weather_next": "Utiliser la météo historique pour la prochaine course",
+    "weather_no_data": "Aucune donnée météo",
+    "weather_clear": "Dégagé",
+    "weather_cloudy": "Nuageux",
+    "err_weather_missing": "Les données météo de la prochaine course sont incomplètes.",
+    "err_weather_apply": "Impossible de mettre à jour player.ini avec la météo historique.",
+    "err_player_series_apply": "Impossible de mettre à jour la série dans player.ini."
   }
 }

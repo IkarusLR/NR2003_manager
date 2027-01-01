@@ -6,6 +6,7 @@ venv/
 build/
 dist/
 tests/
+assets/img/cup90
 data/settings.json
 data/seasons.json
 data/telemetry_log.json

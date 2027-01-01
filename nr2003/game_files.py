@@ -276,3 +276,55 @@ def read_roster_data(cars_dir: Path, roster_override: str) -> dict:
             "by_num": by_num,
         },
     }
+
+
+def apply_player_series(game_dir: Path, player_folder: str, series_folder: str):
+    for folder in (player_folder, series_folder):
+        if not folder or Path(folder).name != folder or folder in ('.', '..') or any(c in folder for c in '\r\n/\\'):
+            raise ValueError("Invalid folder name")
+    ini_path = game_dir / "players" / player_folder / "player.ini"
+    text = ini_path.read_bytes().decode("latin-1")
+    section = re.search(r"(?im)^[ \t]*\[Personal Information\][^\r\n]*", text)
+    if not section:
+        raise ValueError("Personal Information section missing")
+    next_section = re.search(r"(?m)^[ \t]*\[", text[section.end():])
+    end = section.end() + next_section.start() if next_section else len(text)
+    body = text[section.end():end]
+    pattern = re.compile(r"(?im)^([ \t]*series[ \t]*=)[^\r\n]*")
+    if pattern.search(body):
+        body = pattern.sub(lambda match: match.group(1) + series_folder, body)
+    else:
+        newline = "\r\n" if "\r\n" in text else "\n"
+        if not body.endswith(("\r", "\n")):
+            body += newline
+        body += "series=" + series_folder + newline
+    ini_path.write_bytes((text[:section.end()] + body + text[end:]).encode("latin-1"))
+
+
+def apply_historical_weather(game_dir: Path, player_folder: str, weather: dict):
+    if not player_folder or Path(player_folder).name != player_folder or player_folder in ('.', '..'):
+        raise ValueError("Invalid player folder")
+    ini_path = game_dir / "players" / player_folder / "player.ini"
+    data = ini_path.read_bytes()
+    text = data.decode("latin-1")
+    section = re.search(r"(?im)^\s*\[Single Race\][^\r\n]*", text)
+    if not section:
+        raise ValueError("Single Race section missing")
+    next_section = re.search(r"(?m)^\s*\[", text[section.end():])
+    end = section.end() + next_section.start() if next_section else len(text)
+    body = text[section.end():end]
+    newline = "\r\n" if "\r\n" in text else "\n"
+    if not body.startswith(("\r", "\n")):
+        body = newline + body
+    values = {"RealisticWeather": 0, "Temperature": weather["temperature"],
+              "WeatherConditions": weather["weather_conditions"],
+              "WindDirection": weather["wind_direction"], "WindSpeed": weather["wind_speed"]}
+    for key, value in values.items():
+        pattern = re.compile(r"(?im)^([ \t]*" + key + r"[ \t]*=)[^\r\n]*")
+        if pattern.search(body):
+            body = pattern.sub(lambda m: m.group(1) + str(value), body)
+        else:
+            if body and not body.endswith(("\r", "\n")):
+                body += newline
+            body += key + "=" + str(value) + newline
+    ini_path.write_bytes((text[:section.end()] + body + text[end:]).encode("latin-1"))

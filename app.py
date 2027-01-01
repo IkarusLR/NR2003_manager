@@ -2,13 +2,17 @@ import base64
 import ctypes
 import io
 import json
+import os
+import queue
 import re
+import shutil
 import sqlite3
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
 import subprocess
 import threading
+import tempfile
 import time
 from datetime import datetime
 import webview
@@ -37,9 +41,63 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 TELEMETRY_LOG_FILE = DATA_DIR / "telemetry_log.json"
 TRACK_ISOLATE_STATE_FILE = DATA_DIR / "tracks_isolate_state.json"
 TRACK_BACKUP_SUFFIX = ".nr2003mgr_bak"
+BRIDGE_READY_TIMEOUT = 3.0
 TELEMETRY_BRIDGE_EXE = BUNDLE_DIR / "papytelem_bridge.exe"
 if not TELEMETRY_BRIDGE_EXE.is_file():
     TELEMETRY_BRIDGE_EXE = BASE_DIR / "papytelem_bridge.exe"
+
+
+def read_json_data(path, expected_type):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return expected_type()
+    if not isinstance(data, expected_type):
+        raise ValueError(f"Invalid data in {path.name}")
+    if path == SEASONS_FILE and any(not isinstance(season, dict) for season in data.values()):
+        raise ValueError(f"Invalid season in {path.name}")
+    if expected_type is list and any(not isinstance(entry, dict) for entry in data):
+        raise ValueError(f"Invalid entry in {path.name}")
+    return data
+
+
+def replace_file(path, write):
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    temporary = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            write(stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def write_json_data(path, data, *, backup=False):
+    payload = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
+    if backup and path.exists():
+        read_json_data(path, type(data))
+        with path.open("rb") as previous:
+            replace_file(path.with_suffix(".json.bak"), lambda out: shutil.copyfileobj(previous, out))
+    replace_file(path, lambda out: out.write(payload))
+
+
+def bridge_is_ready(process):
+    result = queue.Queue(maxsize=1)
+
+    def read_ready():
+        try:
+            message = json.loads(process.stdout.readline())
+            result.put(isinstance(message, dict) and message.get("type") == "ready")
+        except (OSError, ValueError):
+            result.put(False)
+
+    threading.Thread(target=read_ready, daemon=True).start()
+    try:
+        return result.get(timeout=BRIDGE_READY_TIMEOUT)
+    except queue.Empty:
+        return False
 
 
 def strip_ini_comments(value: str) -> str:
@@ -516,6 +574,10 @@ def compute_standings(races: list[dict]) -> list[dict]:
 class Api:
     def __init__(self):
         self._window = None
+        self._unreadable_files = set()
+        self._telemetry_lock = threading.RLock()
+        self._launch_lock = threading.Lock()
+        self._game_warning = None
         self._settings: dict = self._load_settings_disk()
         self._game_dir: Path | None = None
         self._seasons: dict[str, dict] = self._load_seasons_disk()
@@ -536,7 +598,7 @@ class Api:
         manifest_tracks_dir = self._get_tracks_dir_from_manifest()
         if TRACK_ISOLATE_STATE_FILE.exists():
             restore_result = self._restore_track_inis_from_manifest()
-            self._recovered_tracks = True
+            self._recovered_tracks = restore_result["restored"] > 0
             if not restore_result.get("ok"):
                 print(f"[NR2003 Manager] Aviso ao restaurar pistas: {restore_result}")
         tracks_dir = manifest_tracks_dir or (
@@ -585,10 +647,14 @@ class Api:
 
         for item in renamed:
             if not isinstance(item, dict):
+                result["ok"] = False
+                result["errors"].append("Entrada inválida no manifesto.")
                 continue
             original_raw = str(item.get("original", "") or "").strip()
             backup_raw = str(item.get("backup", "") or "").strip()
             if not original_raw or not backup_raw:
+                result["ok"] = False
+                result["errors"].append("Caminhos ausentes no manifesto.")
                 continue
             original = Path(original_raw)
             backup = Path(backup_raw)
@@ -609,14 +675,13 @@ class Api:
                             _unlink_with_short_retry(backup)
                             result["removed_duplicates"] += 1
                         else:
-                            print(
-                                "[NR2003 Manager] Backup preservado (conteúdo diferente do original): "
-                                f"{backup}"
-                            )
+                            raise ValueError(f"Backup difere do original: {backup}")
                     except Exception as e:
-                        print(f"[NR2003 Manager] Não foi possível avaliar backup duplicado {backup}: {e}")
+                        result["ok"] = False
+                        result["errors"].append(str(e))
                 elif not backup_exists and not original_exists:
-                    print(f"[NR2003 Manager] Backup ausente no manifesto: {backup}")
+                    result["ok"] = False
+                    result["errors"].append(f"Backup ausente no manifesto: {backup}")
             except Exception as e:
                 result["ok"] = False
                 result["errors"].append(f"Falha ao restaurar {original}: {e}")
@@ -629,7 +694,7 @@ class Api:
                 result["errors"].append(f"Falha ao remover manifesto: {e}")
         return result
 
-    def _recover_orphan_track_backups(self, tracks_dir: Path) -> int:
+    def _recover_orphan_track_backups(self, tracks_dir: Path, errors=None) -> int:
         """Fallback: restaura track.ini.nr2003mgr_bak sem track.ini correspondente."""
         restored = 0
         if not tracks_dir or not tracks_dir.is_dir():
@@ -637,7 +702,9 @@ class Api:
         backup_name = f"track.ini{TRACK_BACKUP_SUFFIX}"
         try:
             subdirs = sorted(tracks_dir.iterdir(), key=lambda p: p.name.lower())
-        except Exception:
+        except OSError as e:
+            if errors is not None:
+                errors.append(str(e))
             return restored
         for d in subdirs:
             if not d.is_dir():
@@ -650,6 +717,8 @@ class Api:
                     restored += 1
                 except Exception as e:
                     print(f"[NR2003 Manager] Falha ao restaurar backup órfão {backup}: {e}")
+                    if errors is not None:
+                        errors.append(str(e))
         return restored
 
     def _isolate_tracks_for_race(
@@ -681,7 +750,10 @@ class Api:
             return result
 
         # Limpa sobras de isolamentos anteriores antes de renomear.
-        self._restore_track_inis_from_manifest()
+        previous = self._restore_track_inis_from_manifest()
+        if not previous["ok"]:
+            result["errors"].extend(previous["errors"])
+            return result
         self._recover_orphan_track_backups(tracks_dir)
 
         backup_name = f"track.ini{TRACK_BACKUP_SUFFIX}"
@@ -691,64 +763,65 @@ class Api:
             result["error"] = f"Falha ao listar a pasta de pistas: {e}"
             return result
 
+        planned = []
         for d in subdirs:
-            if not d.is_dir() or d.name == clean_target:
+            if not d.is_dir() or d.name.casefold() == clean_target.casefold():
                 continue
             original = d / "track.ini"
             backup = d / backup_name
-            if not original.is_file():
-                continue
             if backup.exists():
-                result["skipped"].append(str(original))
-                print(f"[NR2003 Manager] Backup já existente, ignorando: {backup}")
-                continue
-            try:
-                _rename_with_short_retry(original, backup)
-                result["renamed"].append({"original": str(original), "backup": str(backup)})
-            except Exception as e:
-                result["errors"].append(f"Falha ao renomear {original}: {e}")
+                result["errors"].append(f"Backup já existente: {backup}")
+            elif original.is_file():
+                planned.append({"original": str(original), "backup": str(backup)})
+
+        if result["errors"]:
+            return result
 
         manifest = {
             "tracks_dir": str(tracks_dir),
             "target_track_dir": clean_target,
             "created_at": datetime.now().isoformat(timespec="seconds"),
             "game_pid": game_pid,
-            "renamed": result["renamed"],
+            "renamed": planned,
         }
         try:
-            TRACK_ISOLATE_STATE_FILE.write_text(
-                json.dumps(manifest, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-        except Exception as e:
+            write_json_data(TRACK_ISOLATE_STATE_FILE, manifest)
+        except (OSError, ValueError) as e:
             result["errors"].append(f"Falha ao salvar manifesto: {e}")
-            result["error"] = "Não foi possível salvar o manifesto de isolamento."
-            # Desfaz renomeações já feitas para não deixar pistas ocultas sem manifesto.
-            for item in result["renamed"]:
-                try:
-                    _rename_with_short_retry(Path(item["backup"]), Path(item["original"]))
-                except Exception as rollback_error:
-                    result["errors"].append(f"Falha no rollback de {item['original']}: {rollback_error}")
             return result
+
+        for item in planned:
+            try:
+                _rename_with_short_retry(Path(item["original"]), Path(item["backup"]))
+                result["renamed"].append(item)
+            except OSError as e:
+                result["errors"].append(str(e))
+                result["errors"].extend(self._restore_track_inis_from_manifest()["errors"])
+                return result
 
         result["ok"] = True
         return result
 
     def restore_all_tracks(self):
         """Ação manual de emergência: restaura todos os track.ini isolados."""
+        with self._launch_lock:
+            if self._game_running:
+                return {"error_code": "err_restore_running"}
+            return self._restore_all_tracks()
+
+    def _restore_all_tracks(self):
         manifest_tracks_dir = self._get_tracks_dir_from_manifest()
         manifest_result = self._restore_track_inis_from_manifest()
         tracks_dir = manifest_tracks_dir or (
             (self._game_dir / "tracks") if self._game_dir else None
         )
-        restored = int(manifest_result.get("restored", 0) or 0)
+        restored = manifest_result["restored"]
+        errors = manifest_result["errors"]
         if tracks_dir:
-            restored += self._recover_orphan_track_backups(tracks_dir)
-        response = {"ok": True, "restored": restored}
-        errors = manifest_result.get("errors") or []
+            restored += self._recover_orphan_track_backups(tracks_dir, errors)
         if errors:
-            response["errors"] = errors
-        return response
+            return {"ok": False, "restored": restored, "error_code": "err_restore_tracks", "errors": errors}
+        return {"ok": True, "restored": restored}
 
     def minimize_window(self):
         if self._window:
@@ -801,32 +874,29 @@ class Api:
         return f"data:image/png;base64,{encoded_logo}"
 
     def _load_settings_disk(self) -> dict:
-        if SETTINGS_FILE.exists():
-            try:
-                return json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
-            except Exception:
-                return {}
-        return {}
+        return self._load_user_data(SETTINGS_FILE, dict)
 
     def _save_settings_disk(self):
-        SETTINGS_FILE.write_text(
-            json.dumps(self._settings, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        self._save_user_data(SETTINGS_FILE, self._settings)
 
     def _load_seasons_disk(self) -> dict[str, dict]:
-        if SEASONS_FILE.exists():
-            try:
-                return json.loads(SEASONS_FILE.read_text(encoding="utf-8"))
-            except Exception:
-                return {}
-        return {}
+        return self._load_user_data(SEASONS_FILE, dict)
 
     def _save_seasons_disk(self):
-        SEASONS_FILE.write_text(
-            json.dumps(self._seasons, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        self._save_user_data(SEASONS_FILE, self._seasons)
+
+    def _load_user_data(self, path, expected_type):
+        try:
+            return read_json_data(path, expected_type)
+        except (OSError, ValueError) as error:
+            self._unreadable_files.add(path)
+            print(f"[NR2003 Manager] {path}: {error}")
+            return expected_type()
+
+    def _save_user_data(self, path, data):
+        if path in self._unreadable_files and path != TELEMETRY_LOG_FILE:
+            raise ValueError(f"Cannot save {path.name}: initial read failed")
+        write_json_data(path, data, backup=True)
 
     def _get_track_ini_info(self, track_dir: str) -> dict[str, str]:
         """Lê track_name, track_length, max_starters e speed_limit_MPH do track.ini."""
@@ -934,6 +1004,7 @@ class Api:
             )
             if not race_exists:
                 last_race = ""
+        self._load_telemetry_log()
         return {
             "game": game_data,
             "seasons": [name for name in self._seasons.keys()],
@@ -946,6 +1017,7 @@ class Api:
             "language": self._settings.get("language", "pt-BR"),
             "translations": self._load_translations(),
             "recovered_tracks": bool(getattr(self, "_recovered_tracks", False)),
+            "unreadable_files": sorted(path.name for path in self._unreadable_files),
         }
 
     def save_last_selection(self, season_name: str, race_filename: str = ""):
@@ -958,13 +1030,7 @@ class Api:
         }
 
     def _load_telemetry_log(self) -> list[dict]:
-        if TELEMETRY_LOG_FILE.exists():
-            try:
-                data = json.loads(TELEMETRY_LOG_FILE.read_text(encoding="utf-8"))
-                return data if isinstance(data, list) else []
-            except Exception:
-                return []
-        return []
+        return self._load_user_data(TELEMETRY_LOG_FILE, list)
 
     @staticmethod
     def _race_winner(race: dict) -> dict:
@@ -1013,18 +1079,16 @@ class Api:
         return str(race.get("meta", {}).get("date", "-")).strip() or "-"
 
     def _save_telemetry_log(self, entries: list[dict]):
-        TELEMETRY_LOG_FILE.write_text(
-            json.dumps(entries, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        self._save_user_data(TELEMETRY_LOG_FILE, entries)
 
     def _append_telemetry_run(self, run_data: dict):
-        entries = self._load_telemetry_log()
-        entries.append(run_data)
-        self._save_telemetry_log(entries)
+        with self._telemetry_lock:
+            entries = read_json_data(TELEMETRY_LOG_FILE, list)
+            entries.append(run_data)
+            self._save_telemetry_log(entries)
 
     def get_game_status(self):
-        return {"running": self._game_running}
+        return {"running": self._game_running, "warning": self._game_warning}
 
     def launch_game(
         self,
@@ -1034,6 +1098,10 @@ class Api:
         event_id: str = "",
     ):
         """Inicia o bridge de telemetria (se existir) antes do NR2003.exe e grava os tempos."""
+        with self._launch_lock:
+            return self._launch_game(isolate_track, target_track_dir, season_name, event_id)
+
+    def _launch_game(self, isolate_track, target_track_dir, season_name, event_id):
         if not self._game_dir or not _has_nr2003_exe(self._game_dir):
             return {
                 "error_code": "err_no_game_dir",
@@ -1074,6 +1142,7 @@ class Api:
 
         # 1) Se o bridge 32-bit existir, inicia ANTES do NR2003.exe (requisito do papytelemapp.h)
         bridge_proc = None
+        bridge_failed = False
         if TELEMETRY_BRIDGE_EXE.exists():
             try:
                 bridge_proc = subprocess.Popen(
@@ -1085,10 +1154,15 @@ class Api:
                     errors="replace",
                     creationflags=subprocess.CREATE_NO_WINDOW,
                 )
-                # Dá tempo para AppBegin("NR2003") criar a memória compartilhada
-                if bridge_proc.stdout:
-                    bridge_proc.stdout.readline()
-            except Exception:
+                bridge_failed = not bridge_is_ready(bridge_proc)
+            except OSError:
+                bridge_failed = True
+            if bridge_failed and bridge_proc:
+                try:
+                    bridge_proc.terminate()
+                    bridge_proc.wait(timeout=1)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
                 bridge_proc = None
 
         # 2) Abre o jogo
@@ -1099,7 +1173,10 @@ class Api:
             )
         except Exception as e:
             if bridge_proc:
-                bridge_proc.terminate()
+                try:
+                    bridge_proc.terminate()
+                except OSError:
+                    pass
             if isolate_track:
                 self._restore_track_inis_from_manifest()
                 self._recover_orphan_track_backups(self._game_dir / "tracks")
@@ -1108,6 +1185,7 @@ class Api:
 
         self._game_proc = game_proc
         self._bridge_proc = bridge_proc
+        self._game_warning = None
         self._game_running = True
 
         started_at = datetime.now().isoformat(timespec="seconds")
@@ -1117,7 +1195,10 @@ class Api:
             daemon=True,
         )
         self._monitor_thread.start()
-        return {"running": True, "has_bridge": bridge_proc is not None}
+        response = {"running": True, "has_bridge": bridge_proc is not None}
+        if bridge_failed:
+            response["warning"] = {"error_code": "warn_bridge_unavailable"}
+        return response
 
     def _monitor_game_session(self, game_proc, bridge_proc, started_at: str):
         """Lê sessões emitidas em JSON pelo bridge e salva tudo em data/telemetry_log.json."""
@@ -1231,18 +1312,35 @@ class Api:
                 "sessions": list(sessions_by_key.values()),
                 "used_in": "",
             }
-            self._append_telemetry_run(run_record)
-
-            self._game_proc = None
-            self._bridge_proc = None
-            self._game_running = False
-            self._active_launch_meta = None
+            try:
+                self._append_telemetry_run(run_record)
+            except (OSError, ValueError) as error:
+                print(f"[NR2003 Manager] {TELEMETRY_LOG_FILE}: {error}")
+                try:
+                    with tempfile.NamedTemporaryFile(
+                        dir=TELEMETRY_LOG_FILE.parent, prefix="telemetry_recovery_",
+                        suffix=".json", delete=False,
+                    ) as recovery:
+                        recovery.write(json.dumps([run_record], ensure_ascii=False).encode("utf-8"))
+                        recovery.flush()
+                        os.fsync(recovery.fileno())
+                    self._game_warning = {
+                        "error_code": "warn_telemetry_recovery",
+                        "error_args": {"file": Path(recovery.name).name},
+                    }
+                except OSError as recovery_error:
+                    print(f"[NR2003 Manager] {recovery_error}")
+                    self._game_warning = {"error_code": "err_telemetry_save"}
+            finally:
+                self._game_proc = None
+                self._bridge_proc = None
+                self._active_launch_meta = None
+                self._game_running = False
 
     def _match_telemetry_for_race(
-        self, track_name: str, filename: str, html_path: Path | None = None
+        self, track_name: str, filename: str, html_path: Path | None, entries: list[dict]
     ) -> dict | None:
         """Encontra a telemetria usando a data de modificação do HTML (st_mtime) como critério principal."""
-        entries = self._load_telemetry_log()
         if not entries:
             return None
 
@@ -1266,7 +1364,11 @@ class Api:
             tracks_in_run = [s.get("track", "").strip().lower() for s in entry.get("sessions", [])]
             return any(t and (t in target_low or target_low in t) for t in tracks_in_run)
 
-        available = [(i, e) for i, e in enumerate(entries) if not e.get("used_in")]
+        imported_ids = self._imported_telemetry_ids()
+        available = [
+            (i, e) for i, e in enumerate(entries)
+            if not e.get("used_in") and e.get("id") not in imported_ids
+        ]
         if not available:
             return None
 
@@ -1325,7 +1427,6 @@ class Api:
             chosen_idx = available[-1][0]
 
         entries[chosen_idx]["used_in"] = filename
-        self._save_telemetry_log(entries)
         return {
             "run_id": entries[chosen_idx].get("id", ""),
             "started_at": entries[chosen_idx].get("started_at", ""),
@@ -1501,12 +1602,21 @@ class Api:
             },
         }
 
+    def _imported_telemetry_ids(self):
+        return {
+            run_id
+            for season in self._seasons.values()
+            for race in season.get("races", [])
+            if (run_id := (race.get("telemetry") or {}).get("run_id"))
+        }
+
     def get_pending_telemetry_runs(self):
         """Lista execuções salvas no telemetry_log.json que possuem standings de Race e ainda não foram importadas."""
         entries = self._load_telemetry_log()
         pending = []
+        imported_ids = self._imported_telemetry_ids()
         for e in entries:
-            if e.get("used_in"):
+            if e.get("used_in") or e.get("id") in imported_ids:
                 continue
             race_s = next(
                 (s for s in e.get("sessions", []) if (s.get("session_type") or "").lower() == "race" and s.get("standings")),
@@ -1528,6 +1638,10 @@ class Api:
 
     def import_race_from_telemetry(self, season_name: str, run_id: str, year_range: str = "1949-2003"):
         """Converte um snapshot de telemetria em corrida da temporada e marca como usado."""
+        with self._telemetry_lock:
+            return self._import_race_from_telemetry(season_name, run_id, year_range)
+
+    def _import_race_from_telemetry(self, season_name, run_id, year_range):
         if season_name not in self._seasons:
             return {
                 "error_code": "err_season_required_import",
@@ -1536,23 +1650,21 @@ class Api:
 
         entries = self._load_telemetry_log()
         idx = next((i for i, e in enumerate(entries) if e.get("id") == run_id), -1)
-        if idx == -1:
+        if idx == -1 or entries[idx].get("used_in") or run_id in self._imported_telemetry_ids():
             return {"error": "Registro de telemetria não encontrado."}
 
         parsed = self._build_race_from_telemetry_run(entries[idx], year_range=year_range)
         if not parsed.get("sessions"):
             return {"error": "Esta execução não contém dados de standings para importar."}
 
-        races = self._seasons[season_name].setdefault("races", [])
+        races = self._seasons[season_name].get("races", [])
         if any(r["filename"].lower() == parsed["filename"].lower() for r in races):
             return {"error": "Esta corrida da telemetria já foi importada na temporada."}
 
-        races.append(parsed)
         entries[idx]["used_in"] = parsed["filename"]
-        self._save_telemetry_log(entries)
-        self._save_seasons_disk()
-
-        details = self.get_season_details(season_name)
+        details = self._commit_import(season_name, [parsed], entries)
+        if details.get("error_code"):
+            return details
         details["imported"] = [parsed["filename"]]
         details["imported_items"] = [{
             "filename": parsed["filename"],
@@ -2058,40 +2170,81 @@ class Api:
         if not result:
             return None
 
-        races = self._seasons[season_name].setdefault("races", [])
+        with self._telemetry_lock:
+            return self._import_html_files(season_name, result)
+
+    def _import_html_files(self, season_name, paths):
+        if season_name not in self._seasons:
+            return {"error_code": "err_season_required_import"}
+        races = self._seasons[season_name].get("races", [])
         existing_names = {r["filename"].lower() for r in races}
-        imported = []
+        parsed_races = []
         skipped = []
 
-        imported_items = []
-        for file_path in result:
+        for file_path in paths:
             p = Path(file_path)
             if p.name.lower() in existing_names:
                 skipped.append(p.name)
                 continue
-            parsed = parse_race_html_file(p)
+            try:
+                parsed = parse_race_html_file(p)
+                if not any(
+                    session["name"].lower() not in {"header", "penalties"} and session["rows"]
+                    for session in parsed["sessions"]
+                ):
+                    raise ValueError("No NR2003 session results")
+            except (OSError, ValueError) as error:
+                print(f"[NR2003 Manager] {p}: {error}")
+                return {"error_code": "err_import_html_batch", "error_args": {"file": p.name}}
             parsed["event_id"] = ""
+            parsed_races.append(parsed)
+            existing_names.add(p.name.lower())
+
+        entries = self._load_telemetry_log() if parsed_races else []
+        matched = False
+        imported_items = []
+        for parsed in parsed_races:
             telemetry_data = self._match_telemetry_for_race(
                 parsed.get("meta", {}).get("track", ""),
-                p.name,
-                p,
+                parsed["filename"],
+                Path(parsed["path"]),
+                entries,
             )
             if telemetry_data:
                 parsed["telemetry"] = telemetry_data
-            races.append(parsed)
-            existing_names.add(p.name.lower())
-            imported.append(p.name)
+                matched = True
             imported_items.append({
-                "filename": p.name,
+                "filename": parsed["filename"],
                 "track": parsed.get("meta", {}).get("track", ""),
                 "date": parsed.get("meta", {}).get("date", ""),
             })
 
-        self._save_seasons_disk()
-        details = self.get_season_details(season_name)
-        details["imported"] = imported
+        details = self._commit_import(season_name, parsed_races, entries if matched else None)
+        if details.get("error_code"):
+            return details
+        details["imported"] = [race["filename"] for race in parsed_races]
         details["imported_items"] = imported_items
         details["skipped"] = skipped
+        return details
+
+    def _commit_import(self, season_name, parsed_races, entries):
+        if not parsed_races:
+            return self.get_season_details(season_name)
+        season = self._seasons[season_name]
+        updated = {**season, "races": [*season.get("races", []), *parsed_races]}
+        try:
+            self._save_user_data(SEASONS_FILE, {**self._seasons, season_name: updated})
+        except (OSError, ValueError) as error:
+            print(f"[NR2003 Manager] {SEASONS_FILE}: {error}")
+            return {"error_code": "err_seasons_save"}
+        self._seasons[season_name] = updated
+        details = self.get_season_details(season_name)
+        if entries is not None:
+            try:
+                self._save_telemetry_log(entries)
+            except (OSError, ValueError) as error:
+                print(f"[NR2003 Manager] {TELEMETRY_LOG_FILE}: {error}")
+                details["warning"] = {"error_code": "warn_telemetry_link"}
         return details
 
     def get_driver_history(self, season_name: str, driver_key: str):
@@ -2183,12 +2336,13 @@ class Api:
                     # Atualiza o used_in no telemetry_log.json para apontar para o HTML
                     run_id = telem_race["telemetry"].get("run_id")
                     if run_id:
-                        entries = self._load_telemetry_log()
-                        for entry in entries:
-                            if entry.get("id") == run_id:
-                                entry["used_in"] = target_race["filename"]
-                                break
-                        self._save_telemetry_log(entries)
+                        with self._telemetry_lock:
+                            entries = self._load_telemetry_log()
+                            for entry in entries:
+                                if entry.get("id") == run_id:
+                                    entry["used_in"] = target_race["filename"]
+                                    self._save_telemetry_log(entries)
+                                    break
 
                 # Remove a entrada .telem duplicada da temporada
                 self._seasons[season_name]["races"] = [

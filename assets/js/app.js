@@ -149,6 +149,7 @@
         showAlert(getErrorText(imported));
         return;
       }
+      if (imported.warning) showAlert(getErrorText(imported.warning));
 
       await refreshSeasons(currentSeasonName);
       if (imported.imported && imported.imported.length) {
@@ -230,6 +231,7 @@
         showAlert(getErrorText(res));
         return;
       }
+      if (res.warning) showAlert(getErrorText(res.warning));
       if (btn) {
         btn.disabled = true;
         btn.classList.add('is-running');
@@ -245,7 +247,11 @@
             btn.title = t('launch_game', '▶ Jogar NR2003');
           }
           // Importa automaticamente a corrida recém-gravada e abre o modal de evento
-          await checkPendingTelemetryAndImport();
+          if (st?.warning) {
+            showAlert(getErrorText(st.warning));
+          } else {
+            await checkPendingTelemetryAndImport();
+          }
         }
       }, 3000);
     }
@@ -619,6 +625,9 @@
       allTranslations = state.translations || {};
       populateLanguageSelect();
       applyLanguage(state.language || 'pt-BR');
+      if (state.unreadable_files?.length) {
+        showAlert(tf('warn_unreadable_data', { files: state.unreadable_files.join(', ') }));
+      }
 
       if (state.theme) {
         applyTheme(state.theme.mode, state.theme.palette);
@@ -1598,7 +1607,9 @@
         return;
       }
 
-      if (res.skipped && res.skipped.length) {
+      if (res.warning) {
+        showAlert(getErrorText(res.warning));
+      } else if (res.skipped && res.skipped.length) {
         showAlert(tf('imported_duplicates', { files: res.skipped.join(', ') }));
       }
 

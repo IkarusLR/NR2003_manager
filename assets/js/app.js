@@ -1041,8 +1041,8 @@
       }
 
       const preview = await window.pywebview.api.get_calendar_preview(seriesType, year);
-      if (preview && preview.error) {
-        showAlert(preview.error);
+      if (preview && (preview.error || preview.error_code)) {
+        showAlert(getErrorText(preview));
         return;
       }
 
@@ -1186,8 +1186,8 @@
       if (!selectedDir) {
         if (ev.track_dir) {
           const res = await window.pywebview.api.delete_track_alias(ev.track);
-          if (res && res.error) {
-            showAlert(res.error);
+          if (res && (res.error || res.error_code)) {
+            showAlert(getErrorText(res));
             return;
           }
           const targetDbLow = ev.track.trim().toLowerCase();
@@ -1229,8 +1229,8 @@
       }
 
       const res = await window.pywebview.api.save_track_alias(ev.track, selectedDir);
-      if (res && res.error) {
-        showAlert(res.error);
+      if (res && (res.error || res.error_code)) {
+        showAlert(getErrorText(res));
         return;
       }
 

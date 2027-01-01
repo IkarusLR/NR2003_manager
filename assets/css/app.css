@@ -745,6 +745,16 @@
       padding-right: 8px;
     }
 
+    .manufacturer-cell {
+      text-align: center;
+      white-space: nowrap;
+    }
+    .manufacturer-img {
+      display: inline-block;
+      vertical-align: middle;
+      margin: auto;
+    }
+
     .car-num {
       font-family: 'Race Sport';
       display: inline-block;
@@ -1739,6 +1749,54 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
+    }
+    .driver-history-header {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    }
+    .driver-history-header > .modal-subtitle {
+      text-align: right;
+    }
+    .driver-history-nav {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    .driver-history-nav-btn {
+      display: grid;
+      place-items: center;
+      width: 30px;
+      height: 28px;
+      padding: 4px;
+    }
+    .driver-history-nav-btn svg {
+      width: 16px;
+      height: 16px;
+      fill: none;
+      stroke: currentColor;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-width: 4;
+    }
+    .driver-history-nav-btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+    .driver-history-heading {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .driver-history-manufacturer {
+      display: none;
+      max-width: 64px;
+      max-height: 38px;
+      object-fit: contain;
+    }
+    .driver-history-manufacturer.is-visible {
+      display: inline-block;
     }
     .modal-subtitle {
       font-size: 12px;

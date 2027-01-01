@@ -319,10 +319,31 @@
     </div>
   </div>
 
-  <div class="modal-backdrop modal-z-160" id="driverHistoryModal" onclick="closeDriverHistoryModal()">
+  <div class="modal-backdrop modal-z-160" id="driverHistoryModal" onclick="if(event.target===this) closeDriverHistoryModal()">
     <div class="modal modal-large">
-      <div class="modal-header-row">
-        <h3 class="pilot" id="driverHistoryTitle">-</h3>
+      <div class="modal-header-row driver-history-header">
+        <div class="driver-history-heading">
+          <h3 class="pilot" id="driverHistoryTitle">-</h3>
+          <img id="driverHistoryManufacturer" class="driver-history-manufacturer" alt="" onerror="this.classList.remove('is-visible')">
+        </div>
+        <div class="driver-history-nav">
+          <button id="btnDriverHistoryFirst" class="driver-history-nav-btn" onclick="navigateDriverHistory('first')"
+            data-i18n-title="driver_history_first" title="Primeiro piloto">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14M19 6l-7 6 7 6" /></svg>
+          </button>
+          <button id="btnDriverHistoryPrevious" class="driver-history-nav-btn" onclick="navigateDriverHistory('previous')"
+            data-i18n-title="driver_history_previous" title="Piloto anterior">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
+          </button>
+          <button id="btnDriverHistoryNext" class="driver-history-nav-btn" onclick="navigateDriverHistory('next')"
+            data-i18n-title="driver_history_next" title="Próximo piloto">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+          </button>
+          <button id="btnDriverHistoryLast" class="driver-history-nav-btn" onclick="navigateDriverHistory('last')"
+            data-i18n-title="driver_history_last" title="Último piloto">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 6 7 6-7 6M19 5v14" /></svg>
+          </button>
+        </div>
         <span id="driverHistorySubtitle" class="modal-subtitle"></span>
       </div>
       <div class="modal-table-wrap" id="driverHistoryContent"></div>

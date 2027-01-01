@@ -8,6 +8,23 @@
     let loadedRaceData = null;
     let currentSessionIndex = 0;
     let driverNameMap = { by_num_and_short: {}, by_short: {}, by_num: {} };
+    let driverManufacturerMap = { by_num_and_short: {}, by_short: {}, by_num: {} };
+    let driverHistoryItems = [];
+    let driverHistoryIndex = -1;
+
+    const MANUFACTURER_IMAGES = {
+      Chevrolet: 'img/chev_mnf.png',
+      Dodge: 'img/dodge_mnf.png',
+      Ford: 'img/ford_mnf.png',
+      Pontiac: 'img/pontiac_mnf.png',
+    };
+
+    const CAR_MAKE_MANUFACTURERS = {
+      '0': 'Chevrolet',
+      '1': 'Dodge',
+      '2': 'Ford',
+      '3': 'Pontiac',
+    };
 
     function setText(id, value) {
       const el = document.getElementById(id);
@@ -673,6 +690,66 @@
       return rawName || '-';
     }
 
+    function getDriverManufacturer(driver) {
+      if (!driver) return '';
+      const manufacturer = String(driver.manufacturer || '').trim();
+      if (manufacturer) return manufacturer;
+      const make = String(driver.car_make ?? '').trim();
+      return CAR_MAKE_MANUFACTURERS[make] || '';
+    }
+
+    function shortDriverKey(firstName, lastName) {
+      const fn = String(firstName || '').trim().toLowerCase();
+      const ln = String(lastName || '').trim().toLowerCase();
+      if (fn && ln) return `${fn[0]} ${ln}`;
+      return ln || fn;
+    }
+
+    function buildDriverManufacturerMap(drivers) {
+      const map = { by_num_and_short: {}, by_short: {}, by_num: {} };
+      for (const d of (drivers || [])) {
+        const manufacturer = getDriverManufacturer(d);
+        if (!manufacturer) continue;
+        const num = String(d.car_number || '').trim();
+        const short = shortDriverKey(d.first_name, d.last_name);
+        if (num && short) map.by_num_and_short[`${num}|${short}`] = manufacturer;
+        if (short && !map.by_short[short]) map.by_short[short] = manufacturer;
+        if (num && !map.by_num[num]) map.by_num[num] = manufacturer;
+      }
+      return map;
+    }
+
+    function resolveManufacturer(carNum, rawName) {
+      const car = currentPlayerInfo.car_info || {};
+      const playerNum = String(car.car_number || '').trim();
+      const playerMfr = getDriverManufacturer(car);
+      const num = String(carNum || '').trim();
+      const short = String(rawName || '').trim().toLowerCase();
+
+      if (playerMfr && playerNum && num === playerNum) {
+        return playerMfr;
+      }
+      if (num && short && driverManufacturerMap.by_num_and_short[`${num}|${short}`]) {
+        return driverManufacturerMap.by_num_and_short[`${num}|${short}`];
+      }
+      if (short && driverManufacturerMap.by_short[short]) {
+        return driverManufacturerMap.by_short[short];
+      }
+      if (num && driverManufacturerMap.by_num[num]) {
+        return driverManufacturerMap.by_num[num];
+      }
+      return '';
+    }
+
+    function manufacturerCellHtml(manufacturer) {
+      const name = String(manufacturer || '').trim();
+      if (!name) return '-';
+      const img = MANUFACTURER_IMAGES[name];
+      if (!img) return escapeHtml(name);
+      const alt = escapeHtml(name);
+      return `<img src="${img}" alt="${alt}" class="manufacturer-img" onerror="this.replaceWith(document.createTextNode(this.alt))">`;
+    }
+
     function rerenderLoadedViews(rerenderSeries = false) {
       if (currentSeasonDetails) renderChampionship(currentSeasonDetails);
       if (loadedRaceData) renderRaceSession(currentSessionIndex);
@@ -715,6 +792,7 @@
       currentPlayerInfo = {};
       loadedRaceData = null;
       driverNameMap = { by_num_and_short: {}, by_short: {}, by_num: {} };
+      driverManufacturerMap = { by_num_and_short: {}, by_short: {}, by_num: {} };
 
       document.getElementById('lblPlayer').textContent = '-';
       document.getElementById('lblSeries').textContent = '-';
@@ -1475,6 +1553,7 @@
 
       // Carrega os dados da série/roster/player fixos desta temporada
       driverNameMap = { by_num_and_short: {}, by_short: {}, by_num: {} };
+      driverManufacturerMap = { by_num_and_short: {}, by_short: {}, by_num: {} };
       currentPlayerInfo = {};
       document.getElementById('sumPlayerCar').textContent = '-';
       document.getElementById('sumDrivers').textContent = '0';
@@ -1656,6 +1735,7 @@
 
       const rows = details.standings.map((d, idx) => {
         const fullName = resolveFullDriverName(d.car_number, d.driver);
+        const manufacturer = resolveManufacturer(d.car_number, d.driver);
         const highlight = isPlayerNameOrNum(d.car_number, fullName) ? 'highlight-player' : '';
         const rankClass = {
           1: 'pos-rank-1',
@@ -1670,6 +1750,7 @@
             <td class="${idx === 0 ? 'pos-1' : 'text-left'} ${rankClass}">${d.pos}</td>
             <td><span class="car-num">${d.car_number || '-'}</span></td>
             <td class="text-left">${fullName}</td>
+            <td class="manufacturer-cell">${manufacturerCellHtml(manufacturer)}</td>
             <td class="num-col">${d.races}</td>
             <td class="num-col"><strong>${d.points}</strong></td>
             <td class="num-col" style="color:var(--muted);">${d.pos === 1 ? t('leader') : d.gap}</td>
@@ -1691,6 +1772,7 @@
               <th class="text-left">${t('col_pos')}</th>
               <th>${t('col_num')}</th>
               <th class="text-left">${t('col_driver')}</th>
+              <th class="manufacturer-cell">${t('col_manufacturer', 'FABRICANTE')}</th>
               <th class="num-col">${t('col_races')}</th>
               <th class="num-col">${t('col_pts')}</th>
               <th class="num-col">${t('col_behind')}</th>
@@ -1709,19 +1791,62 @@
     async function openDriverHistory(rowEl) {
       if (!currentSeasonName || !rowEl) return;
 
-      const rawDriver = rowEl.dataset.driver || '';
-      const carNum = rowEl.dataset.car || '';
+      const rows = Array.from(rowEl.closest('tbody')?.querySelectorAll('tr[data-driver]') || []);
+      driverHistoryItems = rows.map(row => ({
+        driver: row.dataset.driver || '',
+        car: row.dataset.car || '',
+      }));
+      driverHistoryIndex = rows.indexOf(rowEl);
+      if (driverHistoryIndex < 0) return;
+      await renderDriverHistory(driverHistoryItems[driverHistoryIndex]);
+    }
+
+    async function navigateDriverHistory(destination) {
+      if (!driverHistoryItems.length || driverHistoryIndex < 0) return;
+      const targetIndex = {
+        first: 0,
+        previous: driverHistoryIndex - 1,
+        next: driverHistoryIndex + 1,
+        last: driverHistoryItems.length - 1,
+      }[destination];
+      if (targetIndex === undefined || targetIndex < 0 || targetIndex >= driverHistoryItems.length) return;
+      const previousIndex = driverHistoryIndex;
+      driverHistoryIndex = targetIndex;
+      const rendered = await renderDriverHistory(driverHistoryItems[driverHistoryIndex]);
+      if (!rendered) {
+        driverHistoryIndex = previousIndex;
+        updateDriverHistoryNavigation();
+      }
+    }
+
+    function updateDriverHistoryNavigation() {
+      document.getElementById('btnDriverHistoryFirst').disabled = driverHistoryIndex <= 0;
+      document.getElementById('btnDriverHistoryPrevious').disabled = driverHistoryIndex <= 0;
+      document.getElementById('btnDriverHistoryNext').disabled = driverHistoryIndex >= driverHistoryItems.length - 1;
+      document.getElementById('btnDriverHistoryLast').disabled = driverHistoryIndex >= driverHistoryItems.length - 1;
+    }
+
+    async function renderDriverHistory(item) {
+      const rawDriver = item.driver;
+      const carNum = item.car;
       const fullName = resolveFullDriverName(carNum, rawDriver);
 
       const res = await window.pywebview.api.get_driver_history(currentSeasonName, rawDriver);
       if (!res || res.error || res.error_code) {
         showAlert(res ? getErrorText(res) : t('err_driver_history_load'));
-        return;
+        return false;
       }
 
       const titleEl = document.getElementById('driverHistoryTitle');
+      const manufacturerImg = document.getElementById('driverHistoryManufacturer');
       const subEl = document.getElementById('driverHistorySubtitle');
       const cont = document.getElementById('driverHistoryContent');
+
+      const manufacturer = resolveManufacturer(carNum, rawDriver);
+      const manufacturerImage = MANUFACTURER_IMAGES[manufacturer];
+      manufacturerImg.alt = manufacturer;
+      manufacturerImg.classList.toggle('is-visible', Boolean(manufacturerImage));
+      if (manufacturerImage) manufacturerImg.src = manufacturerImage;
 
       titleEl.innerHTML = `<span class="car-num" style="margin-right:8px;">${carNum || '-'}</span>${fullName}`;
       subEl.textContent = `${currentSeasonName} · ${res.races.length} ${t('col_races', 'CORRIDAS').toLowerCase()}`;
@@ -1789,6 +1914,8 @@
       }
 
       document.getElementById('driverHistoryModal').classList.add('open');
+      updateDriverHistoryNavigation();
+      return true;
     }
 
     function closeDriverHistoryModal() {
@@ -1977,13 +2104,19 @@
       const bestLapTh = hasBestLaps ? `<th>${tHeader('BEST LAP')}</th>` : '';
       const thead = `<tr>${headers.map(h => {
         const alignment = h === 'F' || h === 'DRIVER' ? ' class="text-left"' : '';
-        return `<th${alignment}>${tHeader(h)}</th>`;
+        const th = `<th${alignment}>${tHeader(h)}</th>`;
+        if (h === 'DRIVER') {
+          return `${th}<th class="manufacturer-cell">${t('col_manufacturer', 'FABRICANTE')}</th>`;
+        }
+        return th;
       }).join('')}${bestLapTh}</tr>`;
 
       const tbody = session.rows.map((row, idx) => {
         const carNum = numCol !== -1 ? row[numCol] : '';
         const rawDrv = driverCol !== -1 ? row[driverCol] : '';
         const fullDrv = resolveFullDriverName(carNum, rawDrv);
+        const manufacturer = resolveManufacturer(carNum, rawDrv);
+        const manufacturerHtml = manufacturerCellHtml(manufacturer);
         const highlight = isPlayerNameOrNum(carNum, fullDrv) ? 'highlight-player' : '';
         const lapVal = bestLapsByNum[String(carNum).trim()];
         const isOverallBestLap = lapVal && Math.abs(lapVal - overallBestLap) < 0.0005;
@@ -1999,7 +2132,9 @@
                 : '';
         
         const tds = row.map((cell, ci) => {
-          if (ci === driverCol) return `<td class="text-left">${fullDrv}</td>`;
+          if (ci === driverCol) {
+            return `<td class="text-left">${fullDrv}</td><td class="manufacturer-cell">${manufacturerHtml}</td>`;
+          }
           if (ci === fCol && idx === 0) return `<td class="pos-1 ${positionClass}">${cell}</td>`;
           if (ci === fCol && sCol !== -1) {
             const diff = parseInt(row[sCol], 10) - parseInt(cell, 10);
@@ -2056,6 +2191,7 @@
 
       currentSeriesData = data;
       driverNameMap = data.name_map || { by_num_and_short: {}, by_short: {}, by_num: {} };
+      driverManufacturerMap = buildDriverManufacturerMap(data.drivers);
       document.getElementById('sumDrivers').textContent = data.drivers.length;
 
       // Bloco da aba "Pilotos Ativos"
@@ -2075,6 +2211,7 @@
             <tr class="${isPlayer ? 'highlight-player' : ''}">
               <td class="text-left"><span class="car-num">${d.car_number.trim() || '-'}</span></td>
               <td class="text-left">${displayName}</td>
+              <td class="manufacturer-cell">${manufacturerCellHtml(getDriverManufacturer(d))}</td>
               <td class="text-left">${d.team_name || '-'}</td>
               <td class="text-left">${d.sponsor || '-'}</td>
               <td style="color:var(--muted);">${d.file}</td>
@@ -2087,6 +2224,7 @@
               <tr>
                 <th class="text-left">${t('col_num')}</th>
                 <th class="text-left">${t('col_driver')}</th>
+                <th class="manufacturer-cell">${t('col_manufacturer', 'FABRICANTE')}</th>
                 <th class="text-left">${t('col_team')}</th>
                 <th class="text-left">${t('col_sponsor')}</th>
                 <th>${t('col_car_file')}</th>

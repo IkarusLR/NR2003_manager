@@ -69,6 +69,14 @@ def read_nr2003_ini(path: Path) -> dict[str, dict[str, str]]:
     return sections
 
 
+CAR_MAKE_MANUFACTURERS = {
+    "0": "Chevrolet",
+    "1": "Dodge",
+    "2": "Ford",
+    "3": "Pontiac",
+}
+
+
 def parse_car_file(car_path: Path) -> dict[str, str]:
     """Extrai a seção [Driver] de um arquivo .car binário do NR2003."""
     info = {
@@ -79,6 +87,8 @@ def parse_car_file(car_path: Path) -> dict[str, str]:
         "full_name": car_path.stem,
         "sponsor": "",
         "team_name": "",
+        "car_make": "",
+        "manufacturer": "",
     }
 
     if not car_path.exists():
@@ -110,8 +120,10 @@ def parse_car_file(car_path: Path) -> dict[str, str]:
                 k, v = line.split("=", 1)
                 k = k.strip().lower()
                 v = v.strip()
-                if k in ("car_number", "first_name", "last_name", "sponsor", "team_name"):
+                if k in ("car_number", "first_name", "last_name", "sponsor", "team_name", "car_make"):
                     info[k] = v
+
+        info["manufacturer"] = CAR_MAKE_MANUFACTURERS.get(info["car_make"].strip(), "")
 
         full_name = f"{info['first_name']} {info['last_name']}".strip()
         if full_name:

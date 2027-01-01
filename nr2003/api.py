@@ -548,10 +548,11 @@ class Api:
                 by_norm_name.setdefault(norm, []).append(t)
 
         aliases: dict[str, str] = {}
+        parent_aliases: dict[str, str] = {}
         db_rows = []
         if SERIES_CALENDAR_DB.is_file() and s_type and year_int:
             try:
-                aliases, db_rows = calendar_store.read_calendar(SERIES_CALENDAR_DB, s_type, year_int)
+                aliases, parent_aliases, db_rows = calendar_store.read_calendar(SERIES_CALENDAR_DB, s_type, year_int)
             except Exception as e:
                 print(f"[NR2003 Manager] {e}")
                 return self._message("err_calendar_read")
@@ -596,6 +597,21 @@ class Api:
                 elif slug and slug in by_dir_lower:
                     matched_track = by_dir_lower[slug]
                     match_source = "track_dir"
+
+            # 4) Nome principal cadastrado para a pista do calendário
+            if not matched_track:
+                parent_track = parent_aliases.get(db_track_low, "")
+                parent_dir = aliases.get(parent_track.lower(), "")
+                parent_name = _normalize_track_name(parent_track)
+                if parent_dir and parent_dir.lower() in by_dir_lower:
+                    matched_track = by_dir_lower[parent_dir.lower()]
+                elif parent_name in by_norm_name:
+                    matched_track = _pick_best_track(by_norm_name[parent_name])
+                elif parent_name:
+                    slug = re.sub(r"[^a-z0-9]+", "_", parent_name).strip("_")
+                    matched_track = by_dir_lower.get(parent_name) or by_dir_lower.get(slug)
+                if matched_track:
+                    match_source = "parent_alias"
 
             events.append({
                 "id": int(row["id"]),

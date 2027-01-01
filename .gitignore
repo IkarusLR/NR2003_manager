@@ -1,15 +1,14 @@
 __pycache__/
 *.py[cod]
 .venv/
+*.bak
 venv/
 build/
 dist/
+tests/
 data/settings.json
 data/seasons.json
 data/telemetry_log.json
 assets/.antigravityignore
 .antigravityrules
 AGENTS.md
-tests/test_reliability.py
-data/telemetry_log.json.bak
-data/settings.json.bak

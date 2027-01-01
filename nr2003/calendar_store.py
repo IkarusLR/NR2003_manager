@@ -33,13 +33,19 @@ def available_years(path: Path) -> dict[str, list[int]]:
     return years
 
 
-def read_calendar(path: Path, series_type: str, year: int) -> tuple[dict[str, str], list[sqlite3.Row]]:
+def read_calendar(path: Path, series_type: str, year: int) -> tuple[dict[str, str], dict[str, str], list[sqlite3.Row]]:
     with closing(_connect(path)) as conn:
         _ensure_aliases(conn)
         aliases = {
             str(row["db_track"]).strip().lower(): str(row["track_dir"]).strip()
             for row in conn.execute("SELECT db_track, track_dir FROM track_aliases")
         }
+        parent_aliases = {}
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'track_parent_aliases'").fetchone():
+            parent_aliases = {
+                str(row["db_track"]).strip().lower(): str(row["parent_track"]).strip()
+                for row in conn.execute("SELECT db_track, parent_track FROM track_parent_aliases")
+            }
         rows = conn.execute(
             """
             SELECT id, year, month, day, date, series, race, track, laps
@@ -49,7 +55,7 @@ def read_calendar(path: Path, series_type: str, year: int) -> tuple[dict[str, st
             """,
             (series_type, year),
         ).fetchall()
-    return aliases, rows
+    return aliases, parent_aliases, rows
 
 
 def save_alias(path: Path, track: str, track_dir: str):

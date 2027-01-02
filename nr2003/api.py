@@ -9,6 +9,7 @@ from functools import partial
 from pathlib import Path
 
 from . import calendar_store
+from .car_images import CarImages
 from .championship import (
     compute_standings,
     get_official_series_name,
@@ -70,6 +71,7 @@ class Api:
         self._game_running = False
         self._active_launch_meta = None
         self._recovered_tracks = False
+        self._car_images = CarImages(ASSETS_DIR / "img" / "cars_img.pack")
 
         saved_dir = self._settings.get("game_dir", "")
         if saved_dir:
@@ -132,6 +134,10 @@ class Api:
 
     def set_window(self, window):
         self._window = window
+
+    def get_car_image(self, series_folder: str, image_file: str):
+        """Return a packed car image as a data URL for the webview."""
+        return self._car_images.get(series_folder, image_file)
 
     def open_url(self, url: str):
         if isinstance(url, str) and url.startswith(("https://", "http://")):
@@ -210,6 +216,7 @@ class Api:
                 "palette": self._settings.get("theme_palette", "nr2003"),
             },
             "language": self._settings.get("language", "pt-BR"),
+            "show_driver_images": self._settings.get("show_driver_images", False) is True,
             "translations": self._translations,
             "recovered_tracks": bool(getattr(self, "_recovered_tracks", False)),
             "unreadable_files": sorted(path.name for path in self._data.unreadable_files),
@@ -516,6 +523,11 @@ class Api:
             "mode": self._settings["theme_mode"],
             "palette": self._settings["theme_palette"],
         }
+
+    def save_show_driver_images(self, enabled: bool):
+        self._settings["show_driver_images"] = enabled is True
+        self._save_settings_disk()
+        return {"show_driver_images": self._settings["show_driver_images"]}
 
     def save_game_exe(self, exe_name: str):
         if not self._game_dir:

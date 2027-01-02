@@ -5,6 +5,7 @@
     let clearDataSeasons = [];
     let clearDataSeasonRacesName = '';
     let currentSeriesData = null;
+    let showDriverImages = false;
     let loadedRaceData = null;
     let currentSessionIndex = 0;
     let driverNameMap = { by_num_and_short: {}, by_short: {}, by_num: {} };
@@ -179,7 +180,7 @@
       const nextEv = getNextPendingCalendarEvent();
       if (nextEv) {
         pendingLaunchEvent = nextEv;
-        document.getElementById('launchHistoricalWeather').checked = false;
+        document.getElementById('launchHistoricalWeather').checked = true;
         const trackName = nextEv.db_track || nextEv.track_name || nextEv.track_dir || '-';
         const eventName = nextEv.name || '-';
         const msgEl = document.getElementById('launchIsolateMessage');
@@ -418,13 +419,23 @@
         return;
       }
 
-      const trackName = nextEv.db_track || nextEv.track_name || nextEv.track_dir || '-';
       const eventName = nextEv.name || '-';
       const dateLabel = formatMonthDayByLang(nextEv.month, nextEv.day);
       const prefix = t('next_race_label', 'Próxima Corrida');
+      const trackLogoHtml = nextEv.track_dir
+        ? `<img class="next-race-track-logo" data-track-logo="${escapeHtml(nextEv.track_dir)}" alt="">`
+        : '';
+      const weather = nextEv.weather;
+      const weatherLabel = t('historical_weather_summary', 'Clima Histórico');
+      const directions = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+      const weatherDetails = weather
+        ? `${escapeHtml(String(weather.temperature))} °F · ${escapeHtml(weather.weather_conditions === 0 ? t('weather_clear') : t('weather_cloudy'))} · ${escapeHtml(directions[weather.wind_direction] || '-')} ${escapeHtml(String(weather.wind_speed))} mph`
+        : escapeHtml(t('weather_no_data'));
+      const weatherHtml = `<span class="next-race-weather"><span class="next-race-weather-label">${escapeHtml(weatherLabel)}</span><span class="next-race-weather-details">${weatherDetails}</span></span>`;
 
-      el.innerHTML = `${escapeHtml(prefix)}: <strong>${escapeHtml(dateLabel)} - ${escapeHtml(eventName)}</strong> - ${escapeHtml(trackName)}`;
-      el.title = `${prefix}: ${trackName} - ${eventName} - ${dateLabel}`;
+      el.innerHTML = `<span class="next-race-info">${escapeHtml(prefix)}: <strong>${escapeHtml(dateLabel)} - ${escapeHtml(eventName)}</strong>${trackLogoHtml}</span>${weatherHtml}`;
+      hydrateTrackLogos(el);
+      el.title = `${prefix}: ${eventName} - ${dateLabel}`;
     }
 
     function t(key, fallback = '') {
@@ -589,8 +600,15 @@
         pathEl.textContent = currentGameData ? currentGameData.game_dir : t('settings_no_folder');
       }
       populateGameExeSelect(); // <-- adicione esta linha
+      document.getElementById('settingsDriverImages').checked = showDriverImages;
       applyTheme(currentTheme.mode, currentTheme.palette);
       document.getElementById('settingsModal').classList.add('open');
+    }
+
+    async function saveDriverImages(enabled) {
+      const result = await window.pywebview.api.save_show_driver_images(enabled);
+      showDriverImages = result.show_driver_images;
+      rerenderLoadedViews(true);
     }
 
     function populateGameExeSelect() {
@@ -629,6 +647,7 @@
     window.addEventListener('pywebviewready', async () => {
       buildPaletteButtons();
       const state = await window.pywebview.api.get_initial_state();
+      showDriverImages = state.show_driver_images === true;
 
       allTranslations = state.translations || {};
       populateLanguageSelect();
@@ -767,6 +786,82 @@
       return `<img src="${img}" alt="${alt}" class="manufacturer-img" onerror="this.replaceWith(document.createTextNode(this.alt))">`;
     }
 
+    function driverImageHtml(file) {
+      if (!showDriverImages) return '';
+      const folder = String(currentSeasonDetails?.series_folder || '');
+      const carFile = String(file || '');
+      if (!folder || !/^[^\\/]+$/.test(folder) || !/^[^\\/]+\.car$/i.test(carFile) || folder === '.' || folder === '..') return '';
+      const image = carFile.replace(/\.car$/i, '.png');
+      return `<img class="driver-image" data-series="${escapeHtml(folder)}" data-image="${escapeHtml(image)}" alt="" onerror="this.remove()">`;
+    }
+
+    function driverSeriesImageHtml(file) {
+      const folder = String(currentSeasonDetails?.series_folder || '');
+      const carFile = String(file || '');
+      if (!folder || !/^[^\\/]+$/.test(folder) || folder === '.' || folder === '..' || !/^[^\\/]+\.car$/i.test(carFile)) return '';
+      const image = carFile.replace(/\.car$/i, '.png');
+      return `<img class="driver-history-car-image" data-series="${escapeHtml(folder)}" data-image="${escapeHtml(image)}" alt="" onerror="this.remove()">`;
+    }
+
+    function driverImageForResult(carNum, rawName) {
+      return driverImageHtml(driverFileForResult(carNum, rawName));
+    }
+
+    function driverFileForResult(carNum, rawName) {
+      const drivers = currentSeriesData?.drivers || [];
+      const num = String(carNum || '').trim();
+      const name = String(rawName || '').trim().toLowerCase();
+      const player = currentPlayerInfo.car_info || {};
+      if (num && num === String(player.car_number || '').trim() && currentPlayerInfo.selected_car_file) {
+        return currentPlayerInfo.selected_car_file;
+      }
+      const byName = d => shortDriverKey(d.first_name, d.last_name) === name || String(d.full_name || '').trim().toLowerCase() === name;
+      const byNum = d => String(d.car_number || '').trim() === num;
+      const driver = (num && name && drivers.find(d => byNum(d) && byName(d))) ||
+        (name && drivers.find(byName)) || (num && drivers.find(byNum));
+      return driver?.file || '';
+    }
+
+    const packedImageLoads = new WeakMap();
+
+    async function loadPackedCarImages(root = document) {
+      const images = Array.from(root.querySelectorAll('img[data-series][data-image]'));
+      if (!images.length) {
+        packedImageLoads.delete(root);
+        root.style.visibility = '';
+        return;
+      }
+      const targets = new Set(images.map(image => image.closest('table') || root));
+      const load = {};
+      for (const target of targets) {
+        packedImageLoads.set(target, load);
+        target.style.visibility = 'hidden';
+      }
+      await Promise.all(images.map(async image => {
+        const series = image.dataset.series;
+        const file = image.dataset.image;
+        image.removeAttribute('data-series');
+        image.removeAttribute('data-image');
+        try {
+          const dataUrl = await window.pywebview.api.get_car_image(series, file);
+          if (!dataUrl || !image.isConnected) {
+            image.remove();
+            return;
+          }
+          await new Promise(resolve => {
+            image.onload = resolve;
+            image.onerror = () => { image.remove(); resolve(); };
+            image.src = dataUrl;
+          });
+        } catch (_) {
+          image.remove();
+        }
+      }));
+      for (const target of targets) {
+        if (packedImageLoads.get(target) === load) target.style.visibility = '';
+      }
+    }
+
     function rerenderLoadedViews(rerenderSeries = false) {
       if (currentSeasonDetails) renderChampionship(currentSeasonDetails);
       if (loadedRaceData) renderRaceSession(currentSessionIndex);
@@ -813,6 +908,7 @@
 
       document.getElementById('lblPlayer').textContent = '-';
       document.getElementById('lblSeries').textContent = '-';
+      document.getElementById('lblSeries').title = '';
       document.getElementById('lblRoster').textContent = '-';
       document.getElementById('sumRaceCount').textContent = '0';
       const sumPointsEl = document.getElementById('sumPointsSystem');
@@ -1012,7 +1108,9 @@
       document.getElementById('newSeasonName').value = '';
       document.getElementById('builderHistoricalWeather').checked = false;
       fillSelect('modalPlayerSelect', currentGameData.players, false);
-      fillSelect('modalSeriesSelect', currentGameData.series, false);
+      fillSelect('modalSeriesSelect', currentGameData.series.map(series => ({
+        value: series.value, label: `${series.label} (${series.value})`,
+      })), false);
 
       seasonBuilderMeta = await window.pywebview.api.get_season_builder_meta();
       const firstSeries = document.getElementById('modalSeriesSelect').value;
@@ -1357,13 +1455,48 @@
       switchTab('championship');
     }
 
+    function confirmDelete(message) {
+      const modal = document.getElementById('confirmDeleteModal');
+      const messageEl = document.getElementById('confirmDeleteMessage');
+      const cancel = document.getElementById('confirmDeleteCancel');
+      const accept = document.getElementById('confirmDeleteAccept');
+      if (!modal || !messageEl || !cancel || !accept || modal.classList.contains('open')) {
+        return Promise.resolve(false);
+      }
+      const previousFocus = document.activeElement;
+      messageEl.textContent = message;
+      modal.classList.add('open');
+      cancel.focus();
+      return new Promise(resolve => {
+        function finish(confirmed) {
+          modal.classList.remove('open');
+          cancel.removeEventListener('click', onCancel);
+          accept.removeEventListener('click', onAccept);
+          document.removeEventListener('keydown', onKeydown);
+          previousFocus?.focus();
+          resolve(confirmed);
+        }
+        function onCancel() { finish(false); }
+        function onAccept() { finish(true); }
+        function onKeydown(event) {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            finish(false);
+          }
+        }
+        cancel.addEventListener('click', onCancel);
+        accept.addEventListener('click', onAccept);
+        document.addEventListener('keydown', onKeydown);
+      });
+    }
+
     async function deleteCurrentSeason() {
       await deleteSeasonByName(currentSeasonName);
     }
 
     async function deleteSeasonByName(seasonName) {
       if (!seasonName) return;
-      if (!confirm(tf('delete_season_confirm', { season: seasonName }))) return;
+      if (!await confirmDelete(tf('delete_season_confirm', { season: seasonName }))) return;
       const wasCurrent = seasonName === currentSeasonName;
       const selectedRace = document.getElementById('importedRaceSelect')?.value || '';
       await window.pywebview.api.delete_season(seasonName);
@@ -1491,7 +1624,7 @@
 
     async function deleteRaceFromClearData(seasonName, filename) {
       if (!seasonName || !filename) return;
-      if (!confirm(tf('remove_race_confirm', { filename, season: seasonName }))) return;
+      if (!await confirmDelete(tf('remove_race_confirm', { filename, season: seasonName }))) return;
       const wasCurrent = seasonName === currentSeasonName;
       const selectedRace = document.getElementById('importedRaceSelect')?.value || '';
       const res = await window.pywebview.api.remove_race_from_season(seasonName, filename);
@@ -1556,6 +1689,7 @@
 
       document.getElementById('lblPlayer').textContent = details.player_name || '-';
       document.getElementById('lblSeries').textContent = details.series_name || '-';
+      document.getElementById('lblSeries').title = details.series_folder || '';
       document.getElementById('lblRoster').textContent = details.roster_file || '-';
 
       document.getElementById('sumRaceCount').textContent = details.races.length;
@@ -1769,10 +1903,11 @@
           <tr class="clickable-row ${highlight}"
               data-driver="${d.driver.replace(/"/g, '&quot;')}"
               data-car="${(d.car_number || '').replace(/"/g, '&quot;')}"
+              data-file="${escapeHtml(driverFileForResult(d.car_number, d.driver))}"
               onclick="openDriverHistory(this)">
             <td class="${idx === 0 ? 'pos-1' : 'text-left'} ${rankClass}">${d.pos}</td>
             <td><span class="car-num">${d.car_number || '-'}</span></td>
-            <td class="text-left">${fullName}</td>
+            <td class="text-left"><div class="driver-name-cell"><span>${fullName}</span>${driverImageForResult(d.car_number, d.driver)}</div></td>
             <td class="manufacturer-cell">${manufacturerCellHtml(manufacturer)}</td>
             <td class="num-col">${d.races}</td>
             <td class="num-col"><strong>${d.points}</strong></td>
@@ -1809,6 +1944,7 @@
           </thead>
           <tbody>${rows}</tbody>
         </table>`;
+      loadPackedCarImages(cont);
     }
 
     async function openDriverHistory(rowEl) {
@@ -1818,6 +1954,7 @@
       driverHistoryItems = rows.map(row => ({
         driver: row.dataset.driver || '',
         car: row.dataset.car || '',
+        file: row.dataset.file || '',
       }));
       driverHistoryIndex = rows.indexOf(rowEl);
       if (driverHistoryIndex < 0) return;
@@ -1871,7 +2008,8 @@
       manufacturerImg.classList.toggle('is-visible', Boolean(manufacturerImage));
       if (manufacturerImage) manufacturerImg.src = manufacturerImage;
 
-      titleEl.innerHTML = `<span class="car-num" style="margin-right:8px;">${carNum || '-'}</span>${fullName}`;
+      titleEl.innerHTML = `<span class="car-num" style="margin-right:8px;">${escapeHtml(carNum || '-')}</span>${escapeHtml(fullName)}${driverSeriesImageHtml(item.file)}`;
+      loadPackedCarImages(titleEl);
       subEl.textContent = `${currentSeasonName} · ${res.races.length} ${t('col_races', 'CORRIDAS').toLowerCase()}`;
 
       if (!res.races.length) {
@@ -2156,7 +2294,7 @@
         
         const tds = row.map((cell, ci) => {
           if (ci === driverCol) {
-            return `<td class="text-left">${fullDrv}</td><td class="manufacturer-cell">${manufacturerHtml}</td>`;
+            return `<td class="text-left"><div class="driver-name-cell"><span>${fullDrv}</span>${driverImageForResult(carNum, rawDrv)}</div></td><td class="manufacturer-cell">${manufacturerHtml}</td>`;
           }
           if (ci === fCol && idx === 0) return `<td class="pos-1 ${positionClass}">${cell}</td>`;
           if (ci === fCol && sCol !== -1) {
@@ -2192,6 +2330,7 @@
         </div>
         ${statsHtml}
         <table><thead>${thead}</thead><tbody>${tbody}</tbody></table>`;
+      loadPackedCarImages(cont);
     }
 
     async function selectFolder() {
@@ -2231,9 +2370,13 @@
             ? currentPlayerInfo.player_full_name
             : d.full_name;
           return `
-            <tr class="${isPlayer ? 'highlight-player' : ''}">
+            <tr class="clickable-row ${isPlayer ? 'highlight-player' : ''}"
+              data-driver="${escapeHtml(d.full_name || '')}"
+              data-car="${escapeHtml(d.car_number || '')}"
+              data-file="${escapeHtml(d.file || '')}"
+              onclick="openDriverHistory(this)">
               <td class="text-left"><span class="car-num">${d.car_number.trim() || '-'}</span></td>
-              <td class="text-left">${displayName}</td>
+              <td class="text-left"><div class="driver-name-cell"><span>${displayName}</span>${driverImageHtml(d.file)}</div></td>
               <td class="manufacturer-cell">${manufacturerCellHtml(getDriverManufacturer(d))}</td>
               <td class="text-left">${d.team_name || '-'}</td>
               <td class="text-left">${d.sponsor || '-'}</td>
@@ -2255,6 +2398,7 @@
             </thead>
             <tbody>${rows}</tbody>
           </table>`;
+        loadPackedCarImages(dCont);
       }
 
       // Bloco da aba "Calendário"
@@ -2537,6 +2681,10 @@
       const cardClickAttr = options.clickable
         ? ` onclick="openCalendarCardModal(this.dataset.event)"`
         : '';
+      const linkedRace = (currentSeasonDetails?.races || []).find(r => r.event_id === tr.event && r.filename);
+      const resultButton = options.showResult && linkedRace
+        ? `<button class="primary cal-card-result" onclick="event.stopPropagation(); openCalendarTrackResult(this.closest('.cal-card').dataset.event)">${escapeHtml(t('view_result'))}</button>`
+        : '';
 
       return `
         <div class="${cardCls}" data-event="${escapeHtml(tr.event)}"${cardClickAttr}>
@@ -2554,6 +2702,7 @@
             ${metaBadges.join('')}
           </div>
           ${buildWeatherBadges(tr.weather)}
+          ${resultButton}
         </div>`;
     }
 
@@ -2609,7 +2758,7 @@
         const tip = document.getElementById('calendarTrackTooltip');
         if (!tr || !tip) return;
         const isDone = isTrackEventCompleted(eventId);
-        tip.innerHTML = buildTrackCalCardHtml(tr, getTrackRoundNumber(eventId), isDone, { clickable: true });
+        tip.innerHTML = buildTrackCalCardHtml(tr, getTrackRoundNumber(eventId), isDone, { clickable: true, showResult: true });
         tip.classList.add('open');
         hydrateTrackLogos(tip);
         positionTrackTooltip(tip, clientX, clientY);
@@ -2636,6 +2785,15 @@
         tip.classList.remove('open');
         tip.innerHTML = '';
       }
+    }
+
+    async function openCalendarTrackResult(eventId) {
+      const linkedRace = (currentSeasonDetails?.races || []).find(r => r.event_id === eventId && r.filename);
+      if (!linkedRace) return;
+      hideTrackTooltipNow();
+      document.getElementById('importedRaceSelect').value = linkedRace.filename;
+      await onImportedRaceSelect();
+      switchTab('results');
     }
 
     function buildCalendarLinkedDataHtml(linkedRace) {

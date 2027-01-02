@@ -17,7 +17,7 @@
       <button id="btnLaunchGame" class="img-action-btn" onclick="launchGame()" data-i18n-title="launch_game"
         title="▶ Jogar NR2003"><img src="img/next_race.png" alt="Jogar NR2003" /></button>
       <button class="danger" onclick="openClearDataModal()" data-i18n="clear_data_btn">Limpar Dados</button>
-      <button class="button:hover" onclick="openSettingsModal()" data-i18n="options">⚙ Opções</button>
+      <button class="button:hover icon-text-btn" onclick="openSettingsModal()"><img src="img/impact-wrench.png" alt="" class="button-icon" /><span data-i18n="options">⚙ Opções</span></button>
       <div class="window-controls">
         <button class="win-btn" onclick="window.pywebview.api.minimize_window()" data-i18n-title="window_minimize"
           title="Minimizar">—</button>
@@ -33,6 +33,7 @@
     <div class="field">
       <label for="seasonSelect" data-i18n="season">Temporada</label>
       <div class="inline-row">
+        <button class="primary icon-text-btn" onclick="openSeasonModal()"><img src="img/racing-flag.png" alt="" class="button-icon" /><span data-i18n="new_btn">+ Nova</span></button>
         <button class="nav-btn" id="btnPrevSeason" onclick="stepSelect('seasonSelect', -1, onSeasonChange)"
           data-i18n-title="nav_prev">◀</button>
         <select id="seasonSelect" onchange="onSeasonChange()">
@@ -40,7 +41,6 @@
         </select>
         <button class="nav-btn" id="btnNextSeason" onclick="stepSelect('seasonSelect', 1, onSeasonChange)"
           data-i18n-title="nav_next">▶</button>
-        <button class="primary" onclick="openSeasonModal()" data-i18n="new_btn">+ Nova</button>
       </div>
     </div>
 
@@ -69,7 +69,7 @@
         </select>
         <button class="nav-btn" id="btnNextRace" onclick="stepSelect('importedRaceSelect', 1, onImportedRaceSelect)"
           data-i18n-title="nav_next">▶</button>
-        <button class="primary" onclick="importHtml()" data-i18n="import_html">Importar Nova Corrida</button>
+        <button class="primary icon-text-btn" onclick="importHtml()"><img src="img/html.png" alt="" class="button-icon" /><span data-i18n="import_html">Importar Nova Corrida</span></button>
       </div>
     </div>
   </section>
@@ -88,13 +88,18 @@
   <div id="recoveredTracksNotice" class="recovered-tracks-notice hidden"></div>
 
   <nav class="tabs">
-    <button class="tab active" data-tab="championship" onclick="switchTab('championship')"
-      data-i18n="tab_championship">Campeonato</button>
-    <button class="tab" data-tab="results" onclick="switchTab('results')" data-i18n="tab_results">Resultados da
-      Corrida</button>
-    <button class="tab" data-tab="drivers" onclick="switchTab('drivers')" data-i18n="tab_drivers">Pilotos
-      Ativos</button>
-    <button class="tab" data-tab="tracks" onclick="switchTab('tracks')" data-i18n="tab_tracks">Calendário</button>
+    <button class="tab active" data-tab="championship" onclick="switchTab('championship')">
+      <img src="img/winner.png" alt="" class="tab-icon" /><span data-i18n="tab_championship">Campeonato</span>
+    </button>
+    <button class="tab" data-tab="tracks" onclick="switchTab('tracks')">
+      <img src="img/calendar.png" alt="" class="tab-icon" /><span data-i18n="tab_tracks">Calendário</span>
+    </button>
+    <button class="tab" data-tab="results" onclick="switchTab('results')">
+      <img src="img/chequered-flag.png" alt="" class="tab-icon" /><span data-i18n="tab_results">Resultado da Corrida</span>
+    </button>
+    <button class="tab" data-tab="drivers" onclick="switchTab('drivers')">
+      <img src="img/helmet.png" alt="" class="tab-icon" /><span data-i18n="tab_drivers">Pilotos Ativos</span>
+    </button>
     <div id="nextRaceBanner" class="next-race-banner hidden"></div>
   </nav>
 
@@ -277,6 +282,10 @@
         <select id="langSelect" onchange="changeLanguage(this.value)"></select>
       </div>
 
+      <div class="field">
+        <label class="weather-choice"><input type="checkbox" id="settingsDriverImages" onchange="saveDriverImages(this.checked)"> <span data-i18n="settings_driver_images">Exibir imagens dos carros nas tabelas</span></label>
+      </div>
+
       <div class="modal-actions between">
         <button class="danger" onclick="restoreAllTracks()" data-i18n="restore_tracks_btn">Restaurar pistas</button>
         <button class="primary" onclick="closeSettingsModal()" data-i18n="close">Fechar</button>
@@ -293,6 +302,17 @@
         <button onclick="cancelLaunchIsolate()" data-i18n="cancel">Cancelar</button>
         <button onclick="confirmLaunchChoice(false)" data-i18n="launch_no_isolate">Jogar sem isolar</button>
         <button class="primary" onclick="confirmLaunchChoice(true)" data-i18n="launch_isolate_yes">Isolar e jogar</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop modal-z-210" id="confirmDeleteModal">
+    <div class="modal modal-w-380" role="dialog" aria-modal="true" aria-labelledby="confirmDeleteTitle" aria-describedby="confirmDeleteMessage">
+      <h3 class="new_season" id="confirmDeleteTitle" data-i18n="delete_action">Excluir</h3>
+      <p id="confirmDeleteMessage" class="modal-message"></p>
+      <div class="modal-actions">
+        <button id="confirmDeleteCancel" type="button" data-i18n="cancel">Cancelar</button>
+        <button id="confirmDeleteAccept" type="button" class="danger" data-i18n="delete_action">Excluir</button>
       </div>
     </div>
   </div>

@@ -926,6 +926,47 @@ button.danger:hover {
   font-variant-caps: all-small-caps;
 }
 
+.next-race-info {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.next-race-track-logo {
+  display: block;
+  width: auto;
+  height: 60px;
+  margin-top: -8px;
+  margin-bottom: -16px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.next-race-weather {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  margin-top: 9px;
+  padding-left: 12px;
+  border-left: 1px solid var(--border);
+  font-family: LexendZetta-Variable;
+  font-size: 12px;
+  line-height: 1.25;
+  font-variant-caps: normal;
+}
+
+.next-race-weather-label {
+  color: var(--accent);
+  font-size: 10px;
+}
+
+.next-race-weather-details {
+  color: var(--muted);
+  font-size: 10px;
+}
+
 .next-race-banner span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -938,9 +979,24 @@ button.danger:hover {
 
 .next-race-banner strong {
   color: var(--accent);
-  font-size: 26px;
+  font-size: 18px;
   font-weight: 900;
   font-variant-caps: all-small-caps;
+}
+
+@media (max-width: 900px) {
+  .next-race-banner {
+    white-space: normal;
+    gap: 6px;
+  }
+
+  .next-race-info {
+    max-width: 55vw;
+  }
+
+  .next-race-weather-details {
+    white-space: normal;
+  }
 }
 
 .next-race-img {
@@ -1011,6 +1067,9 @@ button.danger:hover {
 }
 
 .tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   font-size: 10px;
   font-family: 'KronaOne-Regular', 'Segoe UI', sans-serif;
   text-transform: uppercase;
@@ -1021,6 +1080,27 @@ button.danger:hover {
   padding: 8px 14px;
   border-radius: 6px 6px 0 0;
   border-top: 2px solid var(--border);
+}
+
+.tab-icon {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  flex: 0 0 16px;
+}
+
+.icon-text-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.button-icon {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  flex: 0 0 16px;
 }
 
 .tab.active {
@@ -1270,6 +1350,21 @@ tbody td {
 .manufacturer-cell {
   text-align: center;
   white-space: nowrap;
+}
+
+.driver-name-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.driver-image {
+  margin-left: auto;
+  flex-shrink: 0;
+  max-width: 90px;
+  max-height: 28px;
+  object-fit: contain;
+  opacity: 95%;
 }
 
 .manufacturer-img {
@@ -1878,6 +1973,13 @@ tbody tr.clickable-row {
   border-top: 1px solid var(--accent);
 }
 
+.cal-card-result {
+  font-family: 'KronaOne-Regular';
+  font-size: 8px;
+  margin-top: 8px;
+  align-self: flex-start;
+}
+
 .cal-badge {
   display: inline-block;
   padding: 2px 7px;
@@ -2030,9 +2132,16 @@ tbody tr.clickable-row {
   font-variant-numeric: lining-nums tabular-nums;
 }
 
-.cal-month-title {
+.cal-year-title {
   text-align: center;
+  margin-left: 50px;
   flex: 1;
+}
+
+.cal-month-title {
+  margin-right: 210px;
+  text-align: center;
+  flex: 2;
 }
 
 .cal-year-grid {
@@ -2377,7 +2486,7 @@ tbody tr.clickable-row {
 }
 
 .modal-w-460 {
-  width: 660px;
+  width: 560px;
 }
 
 .modal-w-500 {
@@ -2463,6 +2572,15 @@ tbody tr.clickable-row {
   align-items: center;
   gap: 10px;
   min-width: 0;
+}
+
+.driver-history-car-image {
+  margin-left: 10px;
+  margin-bottom: -5px;
+  flex-shrink: 0;
+  max-width: 130px;
+  max-height: 40px;
+  object-fit: contain;
 }
 
 .driver-history-manufacturer {

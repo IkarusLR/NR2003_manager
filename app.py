@@ -40,4 +40,7 @@ if __name__ == "__main__":
         easy_drag=False,
     )
     api.set_window(window)
-    webview.start(icon=str(icon_file) if icon_file.exists() else None, debug=True)
+    try:
+        webview.start(icon=str(icon_file) if icon_file.exists() else None, debug=False)
+    finally:
+        api._car_images.close()

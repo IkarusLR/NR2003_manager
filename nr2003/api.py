@@ -976,7 +976,7 @@ class Api:
                 details["warning"] = self._message("warn_telemetry_link")
         return details
 
-    def get_driver_history(self, season_name: str, driver_key: str):
+    def get_driver_history(self, season_name: str, driver_key: str, player_car_number: str = ""):
         """Retorna os resultados de todas as corridas da temporada para um piloto."""
         if season_name not in self._seasons:
             return self._message("err_season_not_found")
@@ -1005,12 +1005,13 @@ class Api:
             pts_idx = headers.index("POINTS") if "POINTS" in headers else -1
             status_idx = headers.index("STATUS") if "STATUS" in headers else -1
 
-            for row in race_session["rows"]:
+            rows = race_session["rows"]
+            matching_rows = [row for row in rows if drv_idx < len(row) and row[drv_idx].strip().lower() == target]
+            if not matching_rows and player_car_number and num_idx != -1:
+                matching_rows = [row for row in rows if num_idx < len(row) and row[num_idx].strip() == player_car_number.strip()]
+            for row in matching_rows:
                 if drv_idx >= len(row):
                     continue
-                if row[drv_idx].strip().lower() != target:
-                    continue
-
                 history.append({
                     "filename": r.get("filename", ""),
                     "event_id": r.get("event_id", ""),

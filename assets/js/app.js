@@ -1665,7 +1665,6 @@
       resultsContainer.className = 'empty';
       resultsContainer.innerHTML = t('empty_results_select');
       await loadSeasonDetails(name);
-      await window.pywebview.api.save_last_selection(name, '');
       updateNavButtons();
     }
 
@@ -1700,11 +1699,15 @@
         sumPointsEl.textContent = `${psLabel}: ${details.points_system || '1949-2003'}`;
       }
 
+      const previousRace = document.getElementById('importedRaceSelect').value;
       const raceOpts = details.races.map(r => ({
         value: r.filename,
         label: `${r.track !== '-' ? r.track : r.filename}`
       }));
-      fillSelect('importedRaceSelect', raceOpts, true, t('none'));
+      fillSelect('importedRaceSelect', raceOpts, !raceOpts.length, t('none'));
+      if (raceOpts.some(r => r.value === previousRace)) {
+        document.getElementById('importedRaceSelect').value = previousRace;
+      }
 
       // Carrega os dados da série/roster/player fixos desta temporada
       driverNameMap = { by_num_and_short: {}, by_short: {}, by_num: {} };
@@ -1738,6 +1741,7 @@
       }
 
       renderChampionship(details);
+      await onImportedRaceSelect();
     }
 
     async function importHtml() {
@@ -1872,7 +1876,7 @@
           <div class="imported-races-bar">
             <label for="champRaceSelect">${t('imported_races')}</label>
             <select id="champRaceSelect" onchange="onChampRaceSelect()">
-              <option value=""${selectedRace === '' ? ' selected' : ''}>${t('none')}</option>
+              ${seasonRaces.length ? '' : `<option value="">${t('none')}</option>`}
               ${champOptions.map(o => {
                 const sel = o.value && o.value === selectedRace ? ' selected' : '';
                 const dis = o.disabled ? ' disabled' : '';
@@ -1955,6 +1959,7 @@
         driver: row.dataset.driver || '',
         car: row.dataset.car || '',
         file: row.dataset.file || '',
+        player: row.dataset.player === 'true',
       }));
       driverHistoryIndex = rows.indexOf(rowEl);
       if (driverHistoryIndex < 0) return;
@@ -1991,7 +1996,7 @@
       const carNum = item.car;
       const fullName = resolveFullDriverName(carNum, rawDriver);
 
-      const res = await window.pywebview.api.get_driver_history(currentSeasonName, rawDriver);
+      const res = await window.pywebview.api.get_driver_history(currentSeasonName, rawDriver, item.player ? carNum : '');
       if (!res || res.error || res.error_code) {
         showAlert(res ? getErrorText(res) : t('err_driver_history_load'));
         return false;
@@ -2032,9 +2037,10 @@
           let finishHtml = r.finish;
           if (fNum === 1) {
             finishHtml = `<span class="pos-1">${r.finish}</span>`;
-          } else if (!isNaN(fNum) && !isNaN(sNum) && sNum !== fNum) {
+          }
+          if (!isNaN(fNum) && !isNaN(sNum) && sNum !== fNum) {
             const diff = sNum - fNum;
-            finishHtml = `${r.finish}<span class="${diff > 0 ? 'gain-up' : 'gain-down'}">${diff > 0 ? '▲' : '▼'}${Math.abs(diff)}</span>`;
+            finishHtml += `<span class="${diff > 0 ? 'gain-up' : 'gain-down'}">${diff > 0 ? '▲' : '▼'}${Math.abs(diff)}</span>`;
           }
 
           const ledHtml = (r.led || '').includes('*')
@@ -2296,13 +2302,12 @@
           if (ci === driverCol) {
             return `<td class="text-left"><div class="driver-name-cell"><span>${fullDrv}</span>${driverImageForResult(carNum, rawDrv)}</div></td><td class="manufacturer-cell">${manufacturerHtml}</td>`;
           }
-          if (ci === fCol && idx === 0) return `<td class="pos-1 ${positionClass}">${cell}</td>`;
           if (ci === fCol && sCol !== -1) {
             const diff = parseInt(row[sCol], 10) - parseInt(cell, 10);
             const tag = !isNaN(diff) && diff !== 0
               ? `<span class="${diff > 0 ? 'gain-up' : 'gain-down'}">${diff > 0 ? '▲' : '▼'}${Math.abs(diff)}</span>`
               : '';
-            return `<td class="text-left ${positionClass}">${cell}${tag}</td>`;
+            return `<td class="text-left ${idx === 0 ? 'pos-1' : ''} ${positionClass}">${cell}${tag}</td>`;
           }
           if (ci === fCol) return `<td class="${positionClass}">${cell}</td>`;
           if (ci === sCol) return `<td class="col-compact">${cell}</td>`;
@@ -2374,6 +2379,7 @@
               data-driver="${escapeHtml(d.full_name || '')}"
               data-car="${escapeHtml(d.car_number || '')}"
               data-file="${escapeHtml(d.file || '')}"
+              data-player="${Boolean(isPlayer)}"
               onclick="openDriverHistory(this)">
               <td class="text-left"><span class="car-num">${d.car_number.trim() || '-'}</span></td>
               <td class="text-left"><div class="driver-name-cell"><span>${displayName}</span>${driverImageHtml(d.file)}</div></td>
